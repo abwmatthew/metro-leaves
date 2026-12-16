@@ -26,6 +26,7 @@ var NOTE_CAUSE = 'ملاحظة';
 var BACKFILL_CAUSE = 'سجل سابق';
 var SICK_TYPE = 'مرضي';
 var TYPES_START_COL = 5;
+var SETUP_PROTECTION = 'أعمدة الإجازات E:I';
 
 var POS = { id: 0, name: 1, pass: 2, blocked: 3, mobile: 9, renewal: 10, previous: 11, deducted: 12, contract: 13, title: -1, badge: -1, badgeColor: -1 };
 var NAMES = {
@@ -77,6 +78,7 @@ function doPost(e) {
     if (overRate()) return jsonResponse({ status: 'busy' });
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = String(req.action || 'login');
+    maybeAutoRenew();
     if (action === 'resume') {
       var hit = resumeByToken(req.token);
       if (!hit) return jsonResponse({ status: 'expired' });
@@ -101,6 +103,7 @@ function doPost(e) {
       if (action === 'admin_push_sub') return adminPushSub(req);
       if (action === 'admin_push_key') return adminPushKey(req);
       if (action === 'admin_push_test') return adminPushTest(req);
+      if (action === 'admin_setup') return adminSetup(who);
       if (action === 'admin_month') return adminMonth(who, req);
       if (action === 'admin_note') return adminNote(req, who);
       if (action === 'admin_backfill') return adminBackfill(req, who);
@@ -238,7 +241,9 @@ function buildEmployee(row, cols, header) {
   for (var i = 0; i < MAX_TYPES; i++) {
     var c = TYPES_START_COL - 1 + i;
     var typeName = cellText(header[c]);
-    var raw = cellText(row[c]);
+    // خلية اتقرأت تاريخ (زي 21/5/16) ما تكسرش الصف: نعلّمها ونعرضها كتحتاج تصحيح
+    var badCell = (row[c] instanceof Date);
+    var raw = badCell ? '' : cellText(row[c]);
     if (!typeName && !raw) continue;
     var parts = raw.split('/');
     var total = String(parts[0] == null ? '' : parts[0]).trim();
@@ -249,7 +254,7 @@ function buildEmployee(row, cols, header) {
     if (total !== '' && remaining !== '' && !isNaN(nTotal) && !isNaN(nRemain)) {
       used = String(nTotal - nRemain);
     }
-    leaves.push({ type: typeName || 'إجازة', total: total, used: used, remaining: remaining });
+    leaves.push({ type: typeName || 'إجازة', total: total, used: used, remaining: remaining, invalid: badCell });
   }
   return {
     id: id,
@@ -413,14 +418,35 @@ var OS_SITE = 'https://abwmatthew.github.io/metro-leaves/';
 var OS_SUB_KEY = 'os:sub';
 var OS_API_KEY = 'os:key';
 
+// القيمة القديمة كانت معرّف واحد؛ بقت قائمة JSON، وبنقرأ الاتنين.
+function pushSubList() {
+  var raw = '';
+  try { raw = props().getProperty(OS_SUB_KEY) || ''; } catch (e) { return []; }
+  raw = String(raw).trim();
+  if (!raw) return [];
+  if (raw.charAt(0) === '[') {
+    try {
+      var arr = JSON.parse(raw);
+      var out = [];
+      for (var i = 0; i < arr.length; i++) {
+        var v = String(arr[i] == null ? '' : arr[i]).trim();
+        if (v && out.indexOf(v) < 0) out.push(v);
+      }
+      return out;
+    } catch (e) { return []; }
+  }
+  return [raw];
+}
+
 function pushSubId() {
-  try { return props().getProperty(OS_SUB_KEY) || ''; } catch (e) { return ''; }
+  var list = pushSubList();
+  return list.length ? list[0] : '';
 }
 
 function pushSend(heading, message) {
   try {
-    var sub = pushSubId();
-    if (!sub) return false;
+    var subs = pushSubList();
+    if (!subs.length) return false;
     var key = props().getProperty(OS_API_KEY);
     if (!key) return false;
     var res = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
@@ -430,7 +456,7 @@ function pushSend(heading, message) {
       muteHttpExceptions: true,
       payload: JSON.stringify({
         app_id: OS_APP_ID,
-        include_subscription_ids: [sub],
+        include_subscription_ids: subs,
         target_channel: 'push',
         headings: { en: heading, ar: heading },
         contents: { en: message, ar: message },
@@ -446,15 +472,21 @@ function pushSend(heading, message) {
 function adminPushSub(req) {
   var sub = String(req.subId == null ? '' : req.subId).trim();
   if (sub.length < 8) return jsonResponse({ status: 'error' });
-  props().setProperty(OS_SUB_KEY, sub);
-  try { logAction({ name: 'النظام' }, 'تفعيل تنبيهات الهاتف', String(req.ua == null ? '' : req.ua).slice(0, 60), sub.slice(0, 8) + '…'); } catch (err) {}
-  return jsonResponse({ status: 'ok', sub: sub.slice(0, 8) });
+  var list = pushSubList();
+  var added = list.indexOf(sub) < 0;
+  if (added) {
+    list.push(sub);
+    if (list.length > 10) list = list.slice(list.length - 10);
+  }
+  props().setProperty(OS_SUB_KEY, JSON.stringify(list));
+  try { logAction({ name: 'النظام' }, 'تفعيل تنبيهات الهاتف', String(req.ua == null ? '' : req.ua).slice(0, 60), sub.slice(0, 8) + '… (' + list.length + ')'); } catch (err) {}
+  return jsonResponse({ status: 'ok', sub: sub.slice(0, 8), count: list.length, added: added });
 }
 
 function adminPushTest(req) {
-  var sub = pushSubId();
+  var subs = pushSubList();
   var key = props().getProperty(OS_API_KEY) || '';
-  var out = { status: 'ok', hasKey: key.length > 0, keyLen: key.length, hasSub: !!sub, sub: sub ? sub.slice(0, 8) + '…' : '' };
+  var out = { status: 'ok', hasKey: key.length > 0, keyLen: key.length, hasSub: subs.length > 0, count: subs.length, sub: subs.length ? subs[0].slice(0, 8) + '…' : '' };
   if (!key) return jsonResponse(out);
   try {
     var res = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
@@ -464,7 +496,7 @@ function adminPushTest(req) {
       muteHttpExceptions: true,
       payload: JSON.stringify({
         app_id: OS_APP_ID,
-        include_subscription_ids: [sub || '00000000-0000-0000-0000-000000000000'],
+        include_subscription_ids: subs.length ? subs : ['00000000-0000-0000-0000-000000000000'],
         target_channel: 'push',
         headings: { en: 'test' },
         contents: { en: 'test' }
@@ -656,6 +688,162 @@ function adminMonth(who, req) {
   keys.reverse();
   if (keys.indexOf(month) < 0) keys.unshift(month);
   return jsonResponse({ status: 'ok', month: month, months: keys, employees: list });
+}
+
+// ----------------------------- التجديد التلقائي
+// التجديد بيحصل لوحده في تاريخ التجديد: مافيش زر. المحرك بيشتغل أول مرة في اليوم
+// أي طلب يفتح فيه حد التطبيق (مفيش مشغّلات جديدة ولا أذونات جديدة).
+// قاعدة الترحيل زي ما صاحب النظام قالها بالأرقام (أحمد شلبي: 22 + 7 = 29):
+//   اعتيادى: المتبقي كله بيتضاف على «رصيد سابق» الموجود، وبعدين الخلية تبدأ
+//            بالمستحق كامل (total/0/total) — يعني المتبقي الجديد = المستحق.
+//   أي نوع تاني (عارضه): ما يتحوّلش منه ولا يوم، والسنة تبدأ total/0/total.
+//   التاريخ يتقدّم سنة، وكل نوع ليه صف في «الحركة» بسبب «تجديد تلقائي».
+// لو النوع اتغيّر اسمه، ده المكان الوحيد اللي يتعدّل.
+var CARRY_TYPE = 'اعتيادى';
+// المحرك شغّال. الحارس اليومي بيتخزن في خاصية المشروع دي.
+var RENEW_LAST_KEY = 'renew:last';
+var AUTO_RENEW_ENABLED = true;
+
+function normType(name) {
+  return String(name == null ? '' : name)
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, '').trim();
+}
+
+function carriesType(name) {
+  return normType(name) === normType(CARRY_TYPE);
+}
+
+function renewalNext(current) {
+  var cur = (current instanceof Date) ? current : new Date(current);
+  if (!cur || isNaN(cur.getTime())) cur = new Date();
+  return new Date(cur.getFullYear() + 1, cur.getMonth(), cur.getDate());
+}
+
+// بيدوّر على الصفوف اللي تاريخ تجديدها جاء، ويجدّدها. بيرجع ملخص للعرض والسجل.
+function autoRenewPass() {
+  var book = readSheet();
+  var due = 0, renewed = 0, blocked = 0, soon = [];
+  var out = [];
+  for (var r = 1; r < book.values.length; r++) {
+    var row = book.values[r];
+    var emp = buildEmployee(row, book.cols, book.header);
+    if (!emp || !emp.renewalDate) continue;
+    var left = daysUntil(row[book.cols.renewal]);
+    if (left === null) continue;
+    if (left === 1) soon.push(emp.name);
+    if (left > 0) continue;
+    due++;
+    var lock = LockService.getScriptLock();
+    try { lock.waitLock(20000); } catch (e) { continue; }
+    try {
+      var id = digitsOnly(row[book.cols.id]);
+      var name = cellText(row[book.cols.name]);
+      var nextDate = renewalNext(row[book.cols.renewal]);
+      var stamp = dateOnly(nextDate);
+      // حارس التكرار: لو الحركة بتاعت النهارده اتكتبت قبل كده، الصف ده اتعمل خلاص
+      if (moveExists('auto:' + id + ':' + stamp + ':0')) continue;
+      var carryTotal = 0;
+      for (var t = 0; t < MAX_TYPES; t++) {
+        var col = TYPES_START_COL - 1 + t;
+        if (row[col] instanceof Date) continue;
+        var raw = cellText(row[col]);
+        if (!raw) continue;
+        var parts = raw.split('/');
+        var total = Number(latinDigits(String(parts[0] == null ? '' : parts[0]).trim()));
+        var remain = Number(latinDigits(String(parts[2] == null ? '' : parts[2]).trim()));
+        if (isNaN(total) || isNaN(remain)) continue;
+        var carry = carriesType(cellText(book.header[col])) ? remain : 0;
+        if (carry) carryTotal += carry;
+        // الخلية الجديدة: المستحق كامل، مستهلك صفر، والمتبقي = المستحق
+        var cell = total + '/0/' + total;
+        book.sheet.getRange(r + 1, col + 1).setValue("'" + cell);
+        try {
+          appendMove({ name: 'النظام' }, id, name, cellText(book.header[col]), String(carry), '0',
+            'تجديد تلقائي', 'auto:' + id + ':' + stamp + ':' + t, monthKey(nextDate),
+            carry ? ('مُرحّل ' + carry + ' من ' + remain) : ('السنة الجديدة: ' + total + '، مافيش ترحيل'));
+        } catch (e) {}
+      }
+      // رصيد سابق = اللي كان + المُرحّل (مش استبدال)
+      if (carryTotal) {
+        var prevOld = Number(latinDigits(cellText(row[book.cols.previous])));
+        if (isNaN(prevOld)) prevOld = 0;
+        book.sheet.getRange(r + 1, book.cols.previous + 1).setValue(String(prevOld + carryTotal));
+      }
+      book.sheet.getRange(r + 1, book.cols.renewal + 1).setValue(nextDate);
+      logAction({ name: 'النظام' }, 'تجديد تلقائي', name + ' (' + id + ')', 'التجديد الجديد: ' + stamp);
+      renewed++;
+      out.push({ id: id, name: name, date: stamp });
+    } finally {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
+  if (soon.length) { try { pushSend('تجديد بكرة', 'تجديد تلقائي بكرة: ' + soon.join('، ')); } catch (e) {} }
+  return { due: due, renewed: renewed, soon: soon, items: out };
+}
+
+// مرة واحدة في اليوم: أي طلب بيمر من هنا، والحارس بيمنع التكرار
+function maybeAutoRenew() {
+  if (!AUTO_RENEW_ENABLED) return;
+  try {
+    var today = dateOnly(new Date());
+    var last = '';
+    try { last = props().getProperty(RENEW_LAST_KEY) || ''; } catch (e) { return; }
+    if (last === today) return;
+    props().setProperty(RENEW_LAST_KEY, today);
+    autoRenewPass();
+  } catch (e) {}
+}
+
+function autoRenewInfo() {
+  var last = '';
+  try { last = props().getProperty(RENEW_LAST_KEY) || ''; } catch (e) {}
+  return { enabled: AUTO_RENEW_ENABLED, carryType: CARRY_TYPE, lastRun: last };
+}
+
+
+
+// ----------------------------- تهيئة أعمدة الإجازات
+// E:I نص صريح (فمافيش 21/5/16 يتحوّل تاريخ)، وحماية بتحذير مش بمنع:
+// السكربت بيقدر يكتب، والإنسان بياخد تحذير قبل ما يعدّل بيده.
+function adminSetup(who) {
+  if (!who.primary) return jsonResponse({ status: 'not_allowed' });
+  var book = readSheet();
+  var sheet = book.sheet;
+  var last = Math.max(sheet.getLastRow(), 2);
+  var firstCol = TYPES_START_COL;
+  var lastCol = TYPES_START_COL + MAX_TYPES - 1;
+  var range = sheet.getRange(2, firstCol, last - 1, lastCol - firstCol + 1);
+  range.setNumberFormat('@');
+  var prot = sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE);
+  for (var i = 0; i < prot.length; i++) {
+    if (prot[i].getDescription() === SETUP_PROTECTION) { try { prot[i].remove(); } catch (e) {} }
+  }
+  range.protect().setDescription(SETUP_PROTECTION).setWarningOnly(true);
+  logAction(who, 'تهيئة أعمدة الإجازات', 'E:I', 'نص صريح + تحذير عند التعديل اليدوي');
+  return jsonResponse({ status: 'ok', rows: last - 1, columns: 'E:I', protected: SETUP_PROTECTION });
+}
+
+// ----------------------------- استرجاع وصول المسؤول
+// لو تبويب Admins اتخرب أو اتمسح: افتح محرّر Apps Script، عدّل الاسم والكود تحت،
+// اختار الدالة دي من قائمة الدوال، واضغط تشغيل مرة واحدة. بيكتب صف أساسي جديد.
+function seedPrimaryAdmin() {
+  var name = 'PUT THE ADMIN NAME HERE';
+  var code = 'PUT THE NEW CODE HERE';
+  if (name.indexOf('PUT ') === 0 || code.indexOf('PUT ') === 0) {
+    throw new Error('عدّل الاسم والكود جوه الدالة الأول');
+  }
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (cellText(values[r][0]) === name) {
+      sheet.getRange(r + 1, 2).setValue(storeCode(code));
+      sheet.getRange(r + 1, 3).setValue(true);
+      sheet.getRange(r + 1, 4).setValue(true);
+      return 'updated ' + name;
+    }
+  }
+  sheet.appendRow([name, storeCode(code), true, true, new Date()]);
+  return 'created ' + name;
 }
 
 // ----------------------------- المسؤولون
@@ -930,6 +1118,7 @@ function adminAdjust(req, who) {
   var index = Number(req.typeIndex);
   if (isNaN(index) || index < 0 || index >= MAX_TYPES) return jsonResponse({ status: 'bad_type' });
   var col = TYPES_START_COL - 1 + index;
+  if (row.values[col] instanceof Date) return jsonResponse({ status: 'bad_cell' });
   var raw = cellText(row.values[col]);
   if (!raw) return jsonResponse({ status: 'empty_type' });
   var ref = req.reqId ? 'adj:' + String(req.reqId).slice(0, 60) : '';
@@ -983,7 +1172,7 @@ function adminList() {
       out.push(emp);
     }
   }
-  return jsonResponse({ status: 'ok', employees: out });
+  return jsonResponse({ status: 'ok', employees: out, autoRenew: autoRenewInfo() });
 }
 
 function adminSetPassword(req, who) {

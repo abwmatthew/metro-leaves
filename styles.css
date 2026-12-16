@@ -518,3 +518,10 @@ html[data-theme="dark"] .adm-chip.primary { color: #9dc4f0; }
 /* شريط التثبيت الثابت كان يغطي زر الدخول على الشاشات الضيقة: نحجز مساحته */
 body.has-install main { padding-bottom: 96px; }
 @media (max-width: 430px) { body.has-install main { padding-bottom: 108px; } }
+
+/* تنبيه التجديد التلقائي: بيتعرض قبل أي حاجة في اللوحة */
+.renew-auto { background: rgba(255, 176, 32, .12); border: 1px solid rgba(255, 176, 32, .45); border-radius: var(--r-sm); padding: 12px 14px; margin: 0 0 14px; }
+.renew-auto .ra-title { margin: 0 0 6px; font-weight: 700; }
+.renew-auto .ra-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.renew-auto .ra-list li { display: flex; gap: 8px; align-items: baseline; }
+.renew-auto .ra-note { margin: 8px 0 0; font-size: var(--fs-sm); opacity: .85; }

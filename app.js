@@ -127,6 +127,11 @@ const I18N = {
     emptyRenewHint: "اختر «عرض الكل» لرؤية الجميع.",
     bellTitle: "تنبيهات التجديد",
     bellEmpty: "لا تنبيهات الآن.",
+    bellLocked: "حسابات مقفولة",
+    renewAutoTitle: "تجديد تلقائي",
+    renewAutoToday: "النهارده",
+    renewAutoTomorrow: "بكرة",
+    renewAutoNote: "الرصيد هيتحوّل لوحده في تاريخ التجديد، من غير أي إجراء منك.",
     loading: "جارٍ التحميل…",
     working: "جارٍ التنفيذ…",
     results: (n) => `${fmtNum(n)} ${arPlural(n, { zero: "موظف", one: "موظف", two: "موظفان", few: "موظفين", many: "موظفًا" })}`,
@@ -295,6 +300,11 @@ const I18N = {
     emptyRenewHint: "Choose “Show all” to see everyone.",
     bellTitle: "Renewal alerts",
     bellEmpty: "No alerts right now.",
+    bellLocked: "Locked accounts",
+    renewAutoTitle: "Automatic renewal",
+    renewAutoToday: "today",
+    renewAutoTomorrow: "tomorrow",
+    renewAutoNote: "The balance rolls over on its own on the renewal date, with nothing to press.",
     loading: "Loading…",
     working: "Working…",
     results: (n) => `${n} employees`,
@@ -1248,7 +1258,15 @@ function renderBrief() {
     ? fails.map((f) => `<li><span class="b-when num">${esc(f.at)}</span><span class="b-who">${esc(f.target)}</span><span class="b-when">${esc(f.details)}</span></li>`).join("")
     : `<li class="b-empty">${esc(t("failNone"))}</li>`;
   const freshCount = state.freshCount || 0;
-  box.innerHTML = `<div class="card brief">
+  const auto = state.adminEmployees.filter((e) => typeof e.renewalInDays === "number" && e.renewalInDays >= 0 && e.renewalInDays <= 1);
+  const autoHtml = auto.length
+    ? `<div class="renew-auto">
+        <p class="ra-title">${esc(t("renewAutoTitle"))} — ${esc(t(auto.every((e) => e.renewalInDays === 0) ? "renewAutoToday" : "renewAutoTomorrow"))}</p>
+        <ul class="ra-list">${auto.map((e) => `<li><b>${esc(e.name)}</b><span class="num">${esc(e.id)}</span><span class="num">${esc(fmtDate(e.renewalDate))}</span></li>`).join("")}</ul>
+        <p class="ra-note">${esc(t("renewAutoNote"))}</p>
+      </div>`
+    : "";
+  box.innerHTML = `<div class="card brief">${autoHtml}
     <div class="card-head"><h2 class="card-title">${esc(t("briefTitle"))}</h2><p class="card-note num">${esc(act.date || "")}</p></div>
     <p class="card-note">${esc(t("briefSub"))}</p>
     <ul class="b-list">${rows}</ul>
@@ -1369,10 +1387,12 @@ async function refreshAdmin() {
 /* --------------------------------------------------------------- التنبيهات */
 function toggleBell() {
   const due = state.adminEmployees.filter(renewSoon);
-  const box = $("adminAlert");
-  if (!due.length) { alertBox("adminAlert", "info", t("bellEmpty")); return; }
-  const lines = due.map((e) => `${e.name} — ${t("renewDue", e.renewalInDays)}`).join(" · ");
-  alertBox("adminAlert", "warn", `${t("bellTitle")}: ${lines}`);
+  const locked = state.adminEmployees.filter((e) => e.locked);
+  if (!due.length && !locked.length) { alertBox("adminAlert", "info", t("bellEmpty")); return; }
+  const parts = [];
+  if (due.length) parts.push(`${t("bellTitle")}: ` + due.map((e) => `${e.name} — ${t("renewDue", e.renewalInDays)}`).join(" · "));
+  if (locked.length) parts.push(`${t("bellLocked")}: ` + locked.map((e) => e.name).join(" · "));
+  alertBox("adminAlert", due.length ? "warn" : "info", parts.join(" — "));
 }
 
 
