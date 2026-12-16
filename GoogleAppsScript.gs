@@ -563,6 +563,18 @@ function empRenewalReminders() {
   return { sent: sent };
 }
 
+// مؤقّت يومي للتنبيه. بيتثبّت مرة واحدة، ولو موجود مايتعملش تاني.
+function ensureReminderTrigger() {
+  try {
+    var tr = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < tr.length; i++) {
+      if (tr[i].getHandlerFunction() === 'empRenewalReminders') return false;
+    }
+    ScriptApp.newTrigger('empRenewalReminders').timeBased().atHour(9).everyDays(1).create();
+    return true;
+  } catch (e) { return false; }
+}
+
 function formatDateShort(value) {
   var d = (value instanceof Date) ? value : new Date(value);
   if (isNaN(d.getTime())) return cellText(value);
@@ -899,6 +911,7 @@ function autoRenewPass() {
 // مرة واحدة في اليوم: أي طلب بيمر من هنا، والحارس بيمنع التكرار
 function maybeAutoRenew() {
   if (!AUTO_RENEW_ENABLED) return;
+  ensureReminderTrigger();
   try {
     var today = dateOnly(new Date());
     var last = '';

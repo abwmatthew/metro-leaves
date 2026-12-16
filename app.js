@@ -1,7 +1,7 @@
 /* رصيد الإجازات — منطق التطبيق
    كل الطلبات تذهب إلى Google Apps Script، وكل نص يظهر للمستخدم يأتي من القاموس أدناه. */
 
-const API_URL = "https://script.google.com/macros/s/AKfycbyILGGkn8kpYNC06bWpTZQ0hlSiR5y7oOCxn-Ia68gf92Iwd6x9YoPr6k4zurFb-TlioQ/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyEasOtVjqIyjKcMidl5pq6pnkuNAi7_4JTqC8yWjPJw3QJuWxdM6TGnrgBUlKVFUcFww/exec";
 const REQUEST_TIMEOUT_MS = 15000;
 
 /* --------------------------------------------------------------- أرقام وصيغ الجمع */
