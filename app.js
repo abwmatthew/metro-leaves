@@ -1164,6 +1164,15 @@ function showAdminBioButton() {
   btn.classList.toggle("hidden", !on);
   const hint = $("adminBioHint");
   if (hint) hint.classList.toggle("hidden", !on);
+  let big = false;
+  try { big = on && localStorage.getItem("ml_bio_admin_ok") === "1"; } catch (e) {}
+  const codeBtn = $("adminLoginSubmit");
+  btn.classList.toggle("btn-primary", big);
+  btn.classList.toggle("btn-ghost", !big);
+  if (codeBtn) {
+    codeBtn.classList.toggle("btn-primary", !big);
+    codeBtn.classList.toggle("btn-ghost", big);
+  }
 }
 
 async function doAdminBioLogin() {
@@ -1276,6 +1285,7 @@ async function doAdminBioEnroll() {
       credential: { clientDataJSON: bufToB64u(res.clientDataJSON), attestationObject: bufToB64u(res.attestationObject) }
     });
     if (done.status === "ok") {
+      try { localStorage.setItem("ml_bio_admin_ok", "1"); } catch (e) {}
       $("adminBioCard").innerHTML = "";
       alertBox("adminAlert", "ok", t("bioDone"));
       await loadAdminSide();
@@ -1319,6 +1329,9 @@ function b64uToBuf(s) {
 function bioAvailableHere() {
   return BIO_SUPPORTED && !state.firstEntry;
 }
+function phoneHasPasskey() {
+  try { return localStorage.getItem("ml_bio_ok") === "1"; } catch (e) { return false; }
+}
 function showBioLoginButton() {
   const btn = $("bioLogin");
   if (!btn) return;
@@ -1326,6 +1339,15 @@ function showBioLoginButton() {
   btn.classList.toggle("hidden", !on);
   const hint = $("bioHint");
   if (hint) hint.classList.toggle("hidden", !on);
+  // لو الموبايل ده فيه بصمة متسجلة، البصمة تبقى الزرار الكبير والرقم السري تحت
+  const first = $("loginSubmit");
+  const big = on && phoneHasPasskey();
+  btn.classList.toggle("btn-primary", big);
+  btn.classList.toggle("btn-ghost", !big);
+  if (first) {
+    first.classList.toggle("btn-primary", !big);
+    first.classList.toggle("btn-ghost", big);
+  }
 }
 
 async function doBioLogin() {
@@ -1443,6 +1465,7 @@ async function doBioEnroll() {
       }
     });
     if (done.status === "ok") {
+      try { localStorage.setItem("ml_bio_ok", "1"); } catch (e) {}
       if (state.employee) state.employee.hasBiometric = true;
       $("bioCard").innerHTML = "";
       alertBox("employeeAlert", "ok", t("bioDone"));
@@ -2377,6 +2400,14 @@ function installPrompt() {
 applyTheme();
 applyLang();
 bind();
+showBioLoginButton();
+(function focusFirstField() {
+  try {
+    if (!state.employee && !state.adminCode && document.getElementById("identifier")) {
+      setTimeout(() => { const el = $("identifier"); if (el && !el.readOnly) el.focus(); }, 300);
+    }
+  } catch (e) {}
+})();
 installPrompt();
 if (state.adminCode) restoreAdminSession();
 if ("serviceWorker" in navigator && !location.pathname.includes("/preview/")) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
