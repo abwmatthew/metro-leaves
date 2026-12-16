@@ -1,0 +1,960 @@
+/**
+ * رصيد الإجازات - مترو الأنفاق
+ * ربط التطبيق بجدول Google Sheets (ورقة Employees)
+ * A البصمة | B الاسم | C كلمة المرور | D محظور | E-I أنواع الإجازات
+ * J الموبايل | K تاريخ التجديد | L الرصيد السابق | M أجازة بالخصم | N نوع التعاقد
+ */
+
+var SHEET_NAME = 'Employees';
+var SPREADSHEET_ID = '1NT-XOHfK2MpMTk6hi-_MMFRox6IeNv1QZMGpgUxi_xE';
+var MIN_CODE_LENGTH = 4;
+var MAX_ATTEMPTS = 3;
+var LOCK_MINUTES = 15;
+var MAX_TYPES = 5;
+var ADMINS_SHEET = 'Admins';
+var ARCHIVE_SHEET = 'Archive';
+var LOG_SHEET = 'السجل';
+var ADMINS_HEADER = ['الاسم', 'كلمة المرور', 'مفعّل', 'أساسي', 'أُضيف في'];
+var LOG_HEADER = ['الوقت', 'المسؤول', 'العملية', 'على مين', 'التفاصيل'];
+var SIGNIN_SHEET = 'الدخول';
+var SIGNIN_HEADER = ['الوقت', 'البصمة', 'الاسم'];
+var MOVES_SHEET = 'الحركة';
+var MOVES_HEADER = ['الوقت', 'الشهر', 'البصمة', 'الاسم', 'النوع', 'الأيام', 'المستهلك', 'السبب', 'بواسطة', 'المرجع', 'البيان'];
+var MOVE_REF_COL = 10;
+var MOVE_NOTE_COL = 11;
+var NOTE_CAUSE = 'ملاحظة';
+var BACKFILL_CAUSE = 'سجل سابق';
+var SICK_TYPE = 'مرضي';
+var TYPES_START_COL = 5;
+
+var POS = { id: 0, name: 1, pass: 2, blocked: 3, mobile: 9, renewal: 10, previous: 11, deducted: 12, contract: 13, title: -1, badge: -1, badgeColor: -1 };
+var NAMES = {
+  id: ['البصمة'],
+  name: ['الاسم'],
+  pass: ['كلمة المرور'],
+  blocked: ['محظور'],
+  mobile: ['الموبايل', 'رقم الموبايل'],
+  renewal: ['تاريخ التجديد'],
+  previous: ['الرصيد السابق', 'رصيد سابق'],
+  deducted: ['أجازة بالخصم', 'اجازة بالخصم', 'بالخصم'],
+  contract: ['نوع التعاقد'],
+  title: ['المسمى الوظيفي', 'المسمى الوظيفى', 'المسمى', 'الوظيفة'],
+  badge: ['الشارة', 'شارة', 'التصنيف'],
+  badgeColor: ['لون الشارة', 'لون شارة', 'شارة اللون']
+};
+
+function doGet() {
+  return jsonResponse({ status: 'ok', service: 'metro-leaves' });
+}
+
+// حد بسيط لعدد الطلبات قبل أي قراءة للجدول: طلبات كتير في الدقيقة = رفض سريع بلا تكلفة
+function overRate() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var n = Number(cache.get('rl') || 0);
+    if (n >= 150) return true;
+    cache.put('rl', String(n + 1), 60);
+  } catch (err) {}
+  return false;
+}
+
+function issueToken(id, emp) {
+  var token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+  try { CacheService.getScriptCache().put('t:' + token, JSON.stringify({ id: id, emp: emp }), 21600); } catch (err) {}
+  return token;
+}
+
+function resumeByToken(token) {
+  if (!token) return null;
+  try {
+    var raw = CacheService.getScriptCache().get('t:' + String(token));
+    return raw ? JSON.parse(raw) : null;
+  } catch (err) { return null; }
+}
+
+function doPost(e) {
+  try {
+    if (overRate()) return jsonResponse({ status: 'busy' });
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var action = String(req.action || 'login');
+    if (action === 'resume') {
+      var hit = resumeByToken(req.token);
+      if (!hit) return jsonResponse({ status: 'expired' });
+      return jsonResponse({ status: 'ok', employee: hit.emp, changes: null, resumed: true });
+    }
+    if (action.indexOf('admin_') === 0) {
+      var who = adminAuth(req.adminCode);
+      if (!who) return jsonResponse({ status: 'wrong_admin' });
+      if (action === 'admin_list') return adminList();
+      if (action === 'admin_set_password') return adminSetPassword(req, who);
+      if (action === 'admin_unlock') return adminUnlock(req, who);
+      if (action === 'admin_block') return adminBlock(req, who);
+      if (action === 'admin_archive') return adminArchive(req, who);
+      if (action === 'admin_adjust') return adminAdjust(req, who);
+      if (action === 'admin_admins') return adminAdmins(who);
+      if (action === 'admin_add') return adminAdd(req, who);
+      if (action === 'admin_set_code') return adminSetCode(req, who);
+      if (action === 'admin_disable') return adminDisable(req, who);
+      if (action === 'admin_remove') return adminRemove(req, who);
+      if (action === 'admin_log') return adminLog(who);
+      if (action === 'admin_activity') return adminActivity(who);
+      if (action === 'admin_push_sub') return adminPushSub(req);
+      if (action === 'admin_push_key') return adminPushKey(req);
+      if (action === 'admin_push_test') return adminPushTest(req);
+      if (action === 'admin_month') return adminMonth(who, req);
+      if (action === 'admin_note') return adminNote(req, who);
+      if (action === 'admin_backfill') return adminBackfill(req, who);
+      if (action === 'admin_ping') return adminPing(who, req);
+      return jsonResponse({ status: 'unknown_action' });
+    }
+    return employeeAction(req, action);
+  } catch (err) {
+    return jsonResponse({ status: 'error', message: String(err) });
+  }
+}
+
+// ----------------------------- helpers
+
+function latinDigits(value) {
+  var map = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9', '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4', '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9' };
+  return String(value == null ? '' : value).replace(/[٠-٩۰-۹]/g, function (d) { return map[d] || d; });
+}
+
+function digitsOnly(value) {
+  return latinDigits(value).replace(/[^0-9]/g, '');
+}
+
+function sameNumber(a, b) {
+  var x = digitsOnly(a);
+  var y = digitsOnly(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9);
+}
+
+function makeSalt() {
+  return 's' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+}
+
+function hashCode(code, salt) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + String(code), Utilities.Charset.UTF_8);
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
+    var h = b.toString(16);
+    out += h.length === 1 ? '0' + h : h;
+  }
+  return out;
+}
+
+// الخلية تحمل "الملح:البصمة" فقط، ولا يُحفظ الكود نفسه في أي مكان
+function storeCode(code) {
+  var salt = makeSalt();
+  return salt + ':' + hashCode(code, salt);
+}
+
+function codeMatches(stored, code) {
+  var parts = String(stored || '').split(':');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  if (String(code == null ? '' : code).trim() === '') return false;
+  return hashCode(String(code).trim(), parts[0]) === parts[1];
+}
+
+// الوقت كما هو في ساعة المشروع نفسها، بلا تحويل مناطق قد يزيح الساعة ساعتين
+function stampNow(when) {
+  var d = when || new Date();
+  return d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+// الجدول يقرأ النص كتاريخ فيزيحه بساعتين؛ نخزّنه نصاً صريحاً فيبقى كما كتبناه
+function stampCell(value) { return "'" + stampNow(value); }
+
+function stampText(value) {
+  if (value instanceof Date) return stampNow(value);
+  return cellText(value);
+}
+
+function cellText(value) {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) return dateOnly(value);
+  return String(value).trim();
+}
+
+function pad2(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+function dateOnly(value) {
+  if (!value) return '';
+  var d = (value instanceof Date) ? value : new Date(value);
+  if (isNaN(d.getTime())) return '';
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+
+function daysUntil(value) {
+  if (!value) return null;
+  var d = (value instanceof Date) ? value : new Date(value);
+  if (isNaN(d.getTime())) return null;
+  var today = new Date();
+  var a = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  var b = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((a - b) / 86400000);
+}
+
+function colIndex(header, names, fallback) {
+  for (var i = 0; i < names.length; i++) {
+    for (var c = 0; c < header.length; c++) {
+      if (String(header[c] || '').trim() === names[i]) return c;
+    }
+  }
+  return fallback;
+}
+
+function columnMap(header) {
+  var map = {};
+  for (var key in POS) {
+    if (POS.hasOwnProperty(key)) map[key] = colIndex(header, NAMES[key] || [], POS[key]);
+  }
+  return map;
+}
+
+function readSheet() {
+  var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+  var values = sheet.getDataRange().getValues();
+  var header = values.length ? values[0] : [];
+  return { sheet: sheet, values: values, header: header, cols: columnMap(header) };
+}
+
+function isBlocked(value) {
+  var t = String(value == null ? '' : value).trim().toUpperCase();
+  return value === true || t === 'TRUE' || t === 'نعم' || t === '1';
+}
+
+function buildEmployee(row, cols, header) {
+  if (!row) return null;
+  var id = digitsOnly(row[cols.id]);
+  if (!id) return null;
+  var leaves = [];
+  for (var i = 0; i < MAX_TYPES; i++) {
+    var c = TYPES_START_COL - 1 + i;
+    var typeName = cellText(header[c]);
+    var raw = cellText(row[c]);
+    if (!typeName && !raw) continue;
+    var parts = raw.split('/');
+    var total = String(parts[0] == null ? '' : parts[0]).trim();
+    var remaining = String(parts[2] == null ? '' : parts[2]).trim();
+    var used = String(parts[1] == null ? '' : parts[1]).trim();
+    var nTotal = Number(latinDigits(total));
+    var nRemain = Number(latinDigits(remaining));
+    if (total !== '' && remaining !== '' && !isNaN(nTotal) && !isNaN(nRemain)) {
+      used = String(nTotal - nRemain);
+    }
+    leaves.push({ type: typeName || 'إجازة', total: total, used: used, remaining: remaining });
+  }
+  return {
+    id: id,
+    name: cellText(row[cols.name]),
+    mobile: digitsOnly(row[cols.mobile]),
+    lastUpdated: new Date().toLocaleDateString('ar-EG'),
+    renewalDate: dateOnly(row[cols.renewal]),
+    renewalInDays: daysUntil(row[cols.renewal]),
+    previousBalance: cellText(row[cols.previous]),
+    deducted: cellText(row[cols.deducted]),
+    contractType: cellText(row[cols.contract]),
+    title: cols.title >= 0 ? cellText(row[cols.title]) : '',
+    badge: cols.badge >= 0 ? cellText(row[cols.badge]) : '',
+    badgeColor: cols.badgeColor >= 0 ? cellText(row[cols.badgeColor]) : '',
+    leaves: leaves,
+    blocked: isBlocked(row[cols.blocked]),
+    hasPassword: !!cellText(row[cols.pass])
+  };
+}
+
+function findRow(book, key) {
+  var k = digitsOnly(key);
+  if (!k) return null;
+  for (var r = 1; r < book.values.length; r++) {
+    var row = book.values[r];
+    var fid = digitsOnly(row[book.cols.id]);
+    if (fid && fid === k) return { index: r, values: row, cols: book.cols };
+    var mob = digitsOnly(row[book.cols.mobile]);
+    if (mob && sameNumber(mob, k)) return { index: r, values: row, cols: book.cols };
+  }
+  return null;
+}
+
+function firstEntryAllowed(row, req) {
+  var entered = digitsOnly(req.id);
+  var finger = digitsOnly(row.values[row.cols.id]);
+  var registered = digitsOnly(row.values[row.cols.mobile]);
+  if (!entered) return false;
+  if (!registered) return false;
+  // يقبل رقم البصمة أو رقم الموبايل المسجّل، زي ما اللافتة بتقول
+  var idOk = (entered === finger) || sameNumber(registered, entered);
+  if (!idOk) return false;
+  return sameNumber(registered, req.mobile);
+}
+
+// ---------------- المحاولات والقفل وسجل آخر أرقام رآها الشخص
+// تُحفظ في خصائص المشروع (PropertiesService) لا في الجدول: لا نضيف أعمدة لورقته،
+// وتبقى مع كل نشر جديد، ويمسحها زر الفتح من لوحة المسؤول.
+
+function props() { return PropertiesService.getScriptProperties(); }
+function attemptKey(id) { return 'att:' + id; }
+function lockKey(id) { return 'lock:' + id; }
+function seenKey(id) { return 'seen:' + id; }
+
+function isLocked(id) {
+  var p = props();
+  var raw = p.getProperty(lockKey(id));
+  if (!raw) return false;
+  var at = Number(raw);
+  if (!at || isNaN(at)) { clearLock(id); return false; }
+  if (Date.now() - at >= LOCK_MINUTES * 60000) { clearLock(id); return false; }
+  return true;
+}
+
+function clearLock(id) {
+  var p = props();
+  p.deleteProperty(lockKey(id));
+  p.deleteProperty(attemptKey(id));
+}
+
+function registerFailure(id) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  var n = 0;
+  try {
+    lock.waitLock(10000);
+    var p = props();
+    n = Number(p.getProperty(attemptKey(id)) || 0) + 1;
+    if (n >= MAX_ATTEMPTS) {
+      p.setProperty(lockKey(id), String(Date.now()));
+      p.setProperty(attemptKey(id), '0');
+      locked = true;
+    } else {
+      p.setProperty(attemptKey(id), String(n));
+    }
+  } finally {
+    try { lock.releaseLock(); } catch (err) {}
+  }
+  return { locked: locked, attempts: n };
+}
+
+// كل محاولة فاشلة تُسجَّل في السجل، ولوحة التحكم هي المكان الذي يراها فيه المسؤول
+function recordFailure(emp, id, attempts) {
+  try {
+    logAction({ name: 'النظام' }, 'محاولة دخول فاشلة', emp.name + ' (' + id + ')', 'المحاولة ' + attempts + ' من ' + MAX_ATTEMPTS);
+  } catch (err) {}
+  try {
+    pushSend('محاولة دخول غير ناجحة', 'محاولة دخول غير ناجحة على بانل الإجازات');
+  } catch (err) {}
+}
+
+function employeeAction(req, action) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  // نفس الرد للرقم الغلط والرقم غير الموجود: لا نكشف من المسجّل ومن ليس كذلك
+  if (!row) return jsonResponse({ status: 'wrong_password' });
+  var id = digitsOnly(row.values[row.cols.id]);
+  if (isBlocked(row.values[row.cols.blocked])) return jsonResponse({ status: 'blocked' });
+  var saved = cellText(row.values[row.cols.pass]);
+
+  if (action === 'set_password') {
+    if (saved) return jsonResponse({ status: 'already_set' });
+    if (isLocked(id)) return jsonResponse({ status: 'locked' });
+    var next = String(req.newPassword == null ? '' : req.newPassword).trim();
+    if (next.length < MIN_CODE_LENGTH) return jsonResponse({ status: 'weak_password' });
+    if (!firstEntryAllowed(row, req)) return jsonResponse({ status: 'wrong_password' });
+    var stored = storeCode(next);
+    book.sheet.getRange(row.index + 1, row.cols.pass + 1).setValue(stored);
+    row.values[row.cols.pass] = stored;
+    clearLock(id);
+    return jsonResponse({ status: 'ok', employee: buildEmployee(row.values, row.cols, book.header), changes: null });
+  }
+
+  if (!saved) {
+    if (!firstEntryAllowed(row, req)) return jsonResponse({ status: 'wrong_password' });
+    return jsonResponse({ status: 'setup_required', name: cellText(row.values[row.cols.name]) });
+  }
+
+  if (isLocked(id)) return jsonResponse({ status: 'locked' });
+
+  if (!codeMatches(saved, req.password)) {
+    var fail = registerFailure(id);
+    try { recordFailure(buildEmployee(row.values, row.cols, book.header) || { name: '' }, id, fail.attempts); } catch (err) {}
+    return jsonResponse({ status: fail.locked ? 'locked' : 'wrong_password' });
+  }
+
+  clearLock(id);
+  var emp = buildEmployee(row.values, row.cols, book.header);
+  var changes = null;
+  var p = props();
+  var seenRaw = p.getProperty(seenKey(id));
+  if (seenRaw) {
+    try { changes = diffSnapshot(JSON.parse(seenRaw), emp); } catch (err) { changes = null; }
+  }
+  try { p.setProperty(seenKey(id), JSON.stringify(snapshotOf(emp))); } catch (err) {}
+  try {
+    ensureSheet(SIGNIN_SHEET, SIGNIN_HEADER).appendRow([
+      stampCell(), id, emp.name
+    ]);
+    bumpRev();
+  } catch (err) {}
+  try {
+    pushSend('نشاط دخول جديد', 'نشاط دخول جديد على بانل الإجازات');
+  } catch (err) {}
+  return jsonResponse({ status: 'ok', employee: emp, changes: changes, token: issueToken(id, emp) });
+}
+
+// ----------------------------- التنبيهات على الهاتف
+var OS_APP_ID = 'f59aa5fd-b2e0-4ccc-b761-94042d3057e9';
+var OS_SITE = 'https://abwmatthew.github.io/metro-leaves/';
+var OS_SUB_KEY = 'os:sub';
+var OS_API_KEY = 'os:key';
+
+function pushSubId() {
+  try { return props().getProperty(OS_SUB_KEY) || ''; } catch (e) { return ''; }
+}
+
+function pushSend(heading, message) {
+  try {
+    var sub = pushSubId();
+    if (!sub) return false;
+    var key = props().getProperty(OS_API_KEY);
+    if (!key) return false;
+    var res = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Key ' + key },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        app_id: OS_APP_ID,
+        include_subscription_ids: [sub],
+        target_channel: 'push',
+        headings: { en: heading, ar: heading },
+        contents: { en: message, ar: message },
+        url: OS_SITE
+      })
+    });
+    return res.getResponseCode() === 200;
+  } catch (err) {
+    return false;
+  }
+}
+
+function adminPushSub(req) {
+  var sub = String(req.subId == null ? '' : req.subId).trim();
+  if (sub.length < 8) return jsonResponse({ status: 'error' });
+  props().setProperty(OS_SUB_KEY, sub);
+  try { logAction({ name: 'النظام' }, 'تفعيل تنبيهات الهاتف', String(req.ua == null ? '' : req.ua).slice(0, 60), sub.slice(0, 8) + '…'); } catch (err) {}
+  return jsonResponse({ status: 'ok', sub: sub.slice(0, 8) });
+}
+
+function adminPushTest(req) {
+  var sub = pushSubId();
+  var key = props().getProperty(OS_API_KEY) || '';
+  var out = { status: 'ok', hasKey: key.length > 0, keyLen: key.length, hasSub: !!sub, sub: sub ? sub.slice(0, 8) + '…' : '' };
+  if (!key) return jsonResponse(out);
+  try {
+    var res = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Key ' + key },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        app_id: OS_APP_ID,
+        include_subscription_ids: [sub || '00000000-0000-0000-0000-000000000000'],
+        target_channel: 'push',
+        headings: { en: 'test' },
+        contents: { en: 'test' }
+      })
+    });
+    out.code = res.getResponseCode();
+    out.body = String(res.getContentText()).slice(0, 300);
+  } catch (err) {
+    out.code = -1;
+    out.body = String(err).slice(0, 200);
+  }
+  return jsonResponse(out);
+}
+
+function adminPushKey(req) {
+  var key = String(req.key == null ? '' : req.key).trim();
+  if (key.length < 20) return jsonResponse({ status: 'error' });
+  props().setProperty(OS_API_KEY, key);
+  return jsonResponse({ status: 'ok' });
+}
+
+// ----------------------------- سجل الحركة الشهري
+// كل تغيير على رصيد يُكتب صفاً واحداً هنا: مين، أي نوع، كام يوم، وليه.
+// الصفوف تُكتب مرة واحدة فقط: المرجع الفريد يمنع التكرار لو تكرر نفس الطلب.
+
+// رقم يتغيّر مع كل كتابة: البانل يسأل عنه وحده فلا نقرأ الجداول كل ٢٠ ثانية
+function bumpRev() {
+  try {
+    var p = PropertiesService.getScriptProperties();
+    var n = Number(p.getProperty('rev') || 0) + 1;
+    p.setProperty('rev', String(n));
+    return n;
+  } catch (e) { return 0; }
+}
+
+function adminPing(who, req) {
+  var rev = 0;
+  try { rev = Number(PropertiesService.getScriptProperties().getProperty('rev') || 0); } catch (e) {}
+  return jsonResponse({ status: 'ok', rev: rev, changed: String(req.rev == null ? '' : req.rev) !== String(rev) });
+}
+
+function monthKey(when) {
+  var d = when || new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+}
+
+function movesSheet() {
+  var sheet = ensureSheet(MOVES_SHEET, MOVES_HEADER);
+  var head = sheet.getRange(1, 1, 1, MOVES_HEADER.length).getValues()[0];
+  for (var i = 0; i < MOVES_HEADER.length; i++) {
+    if (cellText(head[i]) !== MOVES_HEADER[i]) sheet.getRange(1, i + 1).setValue(MOVES_HEADER[i]);
+  }
+  return sheet;
+}
+
+function moveExists(ref) {
+  if (!ref) return false;
+  var sheet = movesSheet();
+  var last = sheet.getLastRow();
+  if (last < 2) return false;
+  var vals = sheet.getRange(2, MOVE_REF_COL, last - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) if (cellText(vals[i][0]) === ref) return true;
+  return false;
+}
+
+function appendMove(who, empId, empName, typeName, days, used, cause, ref, month, note) {
+  var lock = LockService.getScriptLock();
+  var owned = false;
+  try { owned = lock.hasLock(); } catch (e) {}
+  if (!owned) { try { lock.waitLock(10000); } catch (e) {} }
+  try {
+    if (ref && moveExists(ref)) return false;
+    movesSheet().appendRow([
+      stampCell(), "'" + (month || monthKey(new Date())), String(empId), String(empName),
+      String(typeName), String(days), String(used), String(cause),
+      String(who && who.name ? who.name : 'النظام'), ref || '', String(note == null ? '' : note).slice(0, 160)
+    ]);
+    return true;
+  } finally {
+    if (!owned) { try { lock.releaseLock(); } catch (e) {} }
+  }
+}
+
+// مرضي مش رصيد: بيتسجل ملاحظة على الشخص في شهر معيّن، ومش بيلمس أي خلية أرصدة
+function adminNote(req, who) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  var days = Number(latinDigits(String(req.days == null ? '' : req.days).trim()));
+  if (isNaN(days) || days <= 0 || days > 366) return jsonResponse({ status: 'bad_days' });
+  var month = String(req.month == null ? '' : req.month).trim();
+  if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) month = monthKey(new Date());
+  var ref = req.reqId ? 'note:' + String(req.reqId).slice(0, 60) : '';
+  if (ref && moveExists(ref)) return jsonResponse({ status: 'ok', duplicate: true, month: month });
+  var id = digitsOnly(row.values[row.cols.id]);
+  var name = cellText(row.values[row.cols.name]);
+  appendMove(who, id, name, SICK_TYPE, String(days), '0', NOTE_CAUSE, ref, month);
+  try { logAction(who, 'ملاحظة مرضى', name + ' (' + id + ')', month + ': ' + days); } catch (err) {}
+  return jsonResponse({ status: 'ok', month: month, days: days });
+}
+
+// نفس الواقعة مسجّلة قبل كده؟ نفس الشخص والنوع والشهر والأيام
+function backfillExists(empId, typeName, month, days) {
+  var sheet = movesSheet();
+  var last = sheet.getLastRow();
+  if (last < 2) return false;
+  var rows = sheet.getRange(2, 1, last - 1, MOVES_HEADER.length).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (cellText(r[7]) !== BACKFILL_CAUSE) continue;
+    if (digitsOnly(r[2]) !== empId) continue;
+    var m = (r[1] instanceof Date) ? monthKey(r[1]) : cellText(r[1]);
+    if (m !== month) continue;
+    if (cellText(r[4]) !== typeName) continue;
+    if (String(Number(latinDigits(cellText(r[6])))) !== String(Number(days))) continue;
+    return true;
+  }
+  return false;
+}
+
+// تسجيل واقعة في شهر فات: بتتكتب في السجل فقط، ومش بتلمس أي خلية أرصدة
+function adminBackfill(req, who) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  var month = String(req.month == null ? '' : req.month).trim();
+  if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) return jsonResponse({ status: 'bad_month' });
+  if (month >= monthKey(new Date())) return jsonResponse({ status: 'not_past' });
+  var days = Number(latinDigits(String(req.days == null ? '' : req.days).trim()));
+  if (isNaN(days) || days <= 0 || days > 366) return jsonResponse({ status: 'bad_days' });
+  var typeName = String(req.type == null ? '' : req.type).trim().slice(0, 40) || 'إجازة';
+  var note = String(req.note == null ? '' : req.note).trim().slice(0, 160);
+  var id = digitsOnly(row.values[row.cols.id]);
+  var name = cellText(row.values[row.cols.name]);
+  if (backfillExists(id, typeName, month, days)) return jsonResponse({ status: 'duplicate' });
+  var ref = req.reqId ? 'back:' + String(req.reqId).slice(0, 60) : '';
+  appendMove(who, id, name, typeName, String(days), String(days), BACKFILL_CAUSE, ref, month, note);
+  try { logAction(who, 'تسجيل سابق', name + ' (' + id + ')', month + ': ' + typeName + ' ' + days + (note ? ' - ' + note : '')); } catch (err) {}
+  return jsonResponse({ status: 'ok', month: month, days: days, type: typeName });
+}
+
+function adminMonth(who, req) {
+  var month = String(req.month == null ? '' : req.month).trim();
+  if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) month = monthKey(new Date());
+  var sheet = movesSheet();
+  var last = sheet.getLastRow();
+  var rows = last > 1 ? sheet.getRange(2, 1, last - 1, MOVES_HEADER.length).getValues() : [];
+  var months = {};
+  var map = {};
+  var order = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    // الخلية قد تعود تاريخاً لو قرأها الجدول كذلك؛ نحوّلها دائماً إلى YYYY-MM
+    var m = (r[1] instanceof Date) ? monthKey(r[1]) : cellText(r[1]);
+    if (!m) continue;
+    months[m] = true;
+    if (m !== month) continue;
+    var id = digitsOnly(r[2]);
+    if (!id) continue;
+    if (!map[id]) { map[id] = { id: id, name: cellText(r[3]), types: [], taken: 0, recorded: 0, notes: [] }; order.push(id); }
+    var type = cellText(r[4]);
+    var nDays = Number(latinDigits(cellText(r[5]))) || 0;
+    var nUsed = Number(latinDigits(cellText(r[6]))) || 0;
+    var cause = cellText(r[7]);
+    if (cause === NOTE_CAUSE) {
+      map[id].notes.push({ type: type, days: nDays, note: cellText(r[10]) });
+    } else {
+      var hit = null;
+      for (var k = 0; k < map[id].types.length; k++) if (map[id].types[k].type === type) hit = map[id].types[k];
+      if (!hit) { hit = { type: type, days: 0, recorded: 0 }; map[id].types.push(hit); }
+      if (cause === BACKFILL_CAUSE) { hit.recorded += nUsed; map[id].recorded += nUsed; }
+      else { hit.days += nUsed; }
+      map[id].taken += nUsed;
+    }
+  }
+  // كل الموظفين الحاليين يظهروا، حتى اللي مأخدش ولا يوم في الشهر ده
+  var book = readSheet();
+  for (var r2 = 1; r2 < book.values.length; r2++) {
+    var emp = buildEmployee(book.values[r2], book.cols, book.header);
+    if (!emp) continue;
+    if (!map[emp.id]) { map[emp.id] = { id: emp.id, name: emp.name, types: [], taken: 0, recorded: 0, notes: [] }; order.push(emp.id); }
+  }
+  var list = [];
+  for (var j = 0; j < order.length; j++) list.push(map[order[j]]);
+  list.sort(function (a, b) { return (b.taken - a.taken) || String(a.name).localeCompare(String(b.name)); });
+  var keys = [];
+  for (var mk in months) if (months.hasOwnProperty(mk)) keys.push(mk);
+  keys.sort();
+  keys.reverse();
+  if (keys.indexOf(month) < 0) keys.unshift(month);
+  return jsonResponse({ status: 'ok', month: month, months: keys, employees: list });
+}
+
+// ----------------------------- المسؤولون
+
+function isActive(value) {
+  var t = String(value == null ? '' : value).trim().toUpperCase();
+  return value === true || t === 'TRUE' || t === 'نعم' || t === '1';
+}
+
+function ensureSheet(name, header) {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.getRange(1, 1, 1, header.length).setValues([header]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+// أول مرة: نُنشئ ورقة المسؤولين ونضع فيها صف صاحب النظام، بكود مخزّن مثل كود الموظفين
+function adminsSheet() {
+  // لا كود افتراضي في الكود المصدري: أول مسؤول يُضاف من لوحة الإدارة فقط.
+  return ensureSheet(ADMINS_SHEET, ADMINS_HEADER);
+}
+
+// يعرف مين المسؤول اللي بيدخل من الكود نفسه: كل مسؤول له كود خاص، ولا يُسمح بتكراره
+function adminAuth(code) {
+  var raw = String(code == null ? '' : code).trim();
+  if (!raw) return null;
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    if (!isActive(row[2])) continue;
+    if (codeMatches(cellText(row[1]), raw)) {
+      return { name: cellText(row[0]), primary: isActive(row[3]), rowIndex: r };
+    }
+  }
+  return null;
+}
+
+function adminCodeTaken(code, exceptRow) {
+  var raw = String(code == null ? '' : code).trim();
+  if (!raw) return false;
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (r === exceptRow) continue;
+    if (!isActive(values[r][2])) continue;
+    if (codeMatches(cellText(values[r][1]), raw)) return true;
+  }
+  return false;
+}
+
+function logAction(who, action, target, details) {
+  bumpRev();
+  var sheet = ensureSheet(LOG_SHEET, LOG_HEADER);
+  sheet.appendRow([stampCell(), who ? who.name : '', action, target || '', details || '']);
+}
+
+// نشاط اليوم: مين دخل، كام مرة، والساعة كام، ومين ما دخلش
+function adminActivity(who) {
+  var today = stampNow().slice(0, 10);
+  var sheet = ensureSheet(SIGNIN_SHEET, SIGNIN_HEADER);
+  var values = sheet.getDataRange().getValues();
+  var byId = {};
+  var order = [];
+  for (var r = 1; r < values.length; r++) {
+    var at = stampText(values[r][0]);
+    if (at.indexOf(today) !== 0) continue;
+    var id = digitsOnly(values[r][1]);
+    if (!id) continue;
+    if (!byId[id]) { byId[id] = { id: id, name: cellText(values[r][2]), count: 0, times: [] }; order.push(id); }
+    byId[id].count++;
+    byId[id].times.push(at.slice(11));
+  }
+  var book = readSheet();
+  var absent = [];
+  for (var i = 1; i < book.values.length; i++) {
+    var emp = buildEmployee(book.values[i], book.cols, book.header);
+    if (!emp) continue;
+    if (!byId[emp.id]) absent.push({ id: emp.id, name: emp.name });
+  }
+  var present = [];
+  for (var k = 0; k < order.length; k++) present.push(byId[order[k]]);
+  return jsonResponse({ status: 'ok', date: today, present: present, absent: absent });
+}
+
+function adminLog(who) {
+  var sheet = ensureSheet(LOG_SHEET, LOG_HEADER);
+  var values = sheet.getDataRange().getValues();
+  var out = [];
+  for (var r = Math.max(1, values.length - 25); r < values.length; r++) {
+    out.push({
+      at: stampText(values[r][0]),
+      who: cellText(values[r][1]),
+      action: cellText(values[r][2]),
+      target: cellText(values[r][3]),
+      details: cellText(values[r][4])
+    });
+  }
+  return jsonResponse({ status: 'ok', entries: out.reverse() });
+}
+
+function adminAdmins(who) {
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    out.push({
+      name: cellText(values[r][0]),
+      active: isActive(values[r][2]),
+      primary: isActive(values[r][3]),
+      added: cellText(values[r][4])
+    });
+  }
+  return jsonResponse({ status: 'ok', admins: out, me: { name: who.name, primary: who.primary } });
+}
+
+function adminAdd(req, who) {
+  if (!who.primary) return jsonResponse({ status: 'not_allowed' });
+  var name = String(req.name == null ? '' : req.name).trim();
+  var code = String(req.code == null ? '' : req.code).trim();
+  if (!name) return jsonResponse({ status: 'name_required' });
+  if (code.length < MIN_CODE_LENGTH) return jsonResponse({ status: 'weak_password' });
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (cellText(values[r][0]) === name) return jsonResponse({ status: 'name_taken' });
+  }
+  if (adminCodeTaken(code, -1)) return jsonResponse({ status: 'code_taken' });
+  sheet.appendRow([name, storeCode(code), true, false, new Date()]);
+  logAction(who, 'إضافة مسؤول', name, '');
+  return jsonResponse({ status: 'ok' });
+}
+
+function adminSetCode(req, who) {
+  if (!who.primary) return jsonResponse({ status: 'not_allowed' });
+  var name = String(req.name == null ? '' : req.name).trim();
+  var code = String(req.code == null ? '' : req.code).trim();
+  if (code.length < MIN_CODE_LENGTH) return jsonResponse({ status: 'weak_password' });
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (cellText(values[r][0]) !== name) continue;
+    if (adminCodeTaken(code, r)) return jsonResponse({ status: 'code_taken' });
+    sheet.getRange(r + 1, 2).setValue(storeCode(code));
+    logAction(who, 'تغيير كود مسؤول', name, '');
+    return jsonResponse({ status: 'ok' });
+  }
+  return jsonResponse({ status: 'not_found' });
+}
+
+function adminDisable(req, who) {
+  if (!who.primary) return jsonResponse({ status: 'not_allowed' });
+  var name = String(req.name == null ? '' : req.name).trim();
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (cellText(values[r][0]) !== name) continue;
+    if (isActive(values[r][3])) return jsonResponse({ status: 'primary_locked' });
+    var next = req.disabled === true;
+    sheet.getRange(r + 1, 3).setValue(!next);
+    logAction(who, next ? 'إيقاف مسؤول' : 'تفعيل مسؤول', name, '');
+    return jsonResponse({ status: 'ok' });
+  }
+  return jsonResponse({ status: 'not_found' });
+}
+
+function adminRemove(req, who) {
+  if (!who.primary) return jsonResponse({ status: 'not_allowed' });
+  var name = String(req.name == null ? '' : req.name).trim();
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (cellText(values[r][0]) !== name) continue;
+    if (isActive(values[r][3])) return jsonResponse({ status: 'primary_locked' });
+    sheet.deleteRow(r + 1);
+    logAction(who, 'حذف مسؤول', name, '');
+    return jsonResponse({ status: 'ok' });
+  }
+  return jsonResponse({ status: 'not_found' });
+}
+
+// الحذف من اللوحة ينقل الصف إلى الأرشيف بكل أرقامه، ولا يمسح شيئاً
+function adminArchive(req, who) {
+  if (!who.primary) return jsonResponse({ status: 'not_allowed' });
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  var id = digitsOnly(row.values[row.cols.id]);
+  var archive = ensureSheet(ARCHIVE_SHEET, book.header.concat(['تاريخ الحذف', 'بواسطة']));
+  archive.appendRow(row.values.concat([new Date(), who.name]));
+  book.sheet.deleteRow(row.index + 1);
+  clearLock(id);
+  props().deleteProperty(seenKey(id));
+  logAction(who, 'حذف موظف', cellText(row.values[row.cols.name]) + ' (' + id + ')', 'نُقل إلى الأرشيف');
+  return jsonResponse({ status: 'ok' });
+}
+
+// تعديل أيام إجازة: النوع بالترتيب من اليسار (0 = الأول)، والوضع إما فرق أو رقم صريح
+function adminAdjust(req, who) {
+  // القفل يغطي القراءة والحساب والكتابة كلها: مسؤولان في نفس اللحظة لا يدهس أحدهما الآخر
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (e) { return jsonResponse({ status: 'busy' }); }
+  try {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  var index = Number(req.typeIndex);
+  if (isNaN(index) || index < 0 || index >= MAX_TYPES) return jsonResponse({ status: 'bad_type' });
+  var col = TYPES_START_COL - 1 + index;
+  var raw = cellText(row.values[col]);
+  if (!raw) return jsonResponse({ status: 'empty_type' });
+  var ref = req.reqId ? 'adj:' + String(req.reqId).slice(0, 60) : '';
+  if (ref && moveExists(ref)) return jsonResponse({ status: 'ok', duplicate: true, cell: raw });
+  var parts = raw.split('/');
+  var total = Number(latinDigits(String(parts[0] == null ? '' : parts[0]).trim()));
+  var remaining = Number(latinDigits(String(parts[2] == null ? '' : parts[2]).trim()));
+  if (isNaN(total) || isNaN(remaining)) return jsonResponse({ status: 'bad_cell' });
+  var beforeUsed = total - remaining;
+  var amount = Number(latinDigits(String(req.days == null ? '' : req.days).trim()));
+  if (isNaN(amount)) return jsonResponse({ status: 'bad_days' });
+  var nextTotal = total;
+  var nextRemaining;
+  if (req.mode === 'set') {
+    nextRemaining = amount;
+  } else if (req.mode === 'add') {
+    // منح أيام: يزيد المستحق والمتبقي معاً، فلا يصبح المستهلك سالباً
+    nextTotal = total + amount;
+    nextRemaining = remaining + amount;
+  } else {
+    nextRemaining = remaining + amount;
+  }
+  if (nextRemaining < 0) return jsonResponse({ status: 'negative' });
+  if (nextTotal < 0) return jsonResponse({ status: 'negative' });
+  var nextUsed = nextTotal - nextRemaining;
+  if (nextUsed < 0) return jsonResponse({ status: 'negative' });
+  var cell = nextTotal + '/' + nextUsed + '/' + nextRemaining;
+  // الشرطة العليا تجعل الخلية نصاً، وإلا قرأها الجدول تاريخاً مثل 2013/02/11
+  book.sheet.getRange(row.index + 1, col + 1).setValue("'" + cell);
+  try {
+    appendMove(who, digitsOnly(row.values[row.cols.id]), cellText(row.values[row.cols.name]), cellText(book.header[col]),
+      String(nextRemaining - remaining),
+      req.mode === 'add' ? '0' : String(nextUsed - beforeUsed),
+      req.mode === 'set' ? 'ضبط الرصيد' : (req.mode === 'add' ? 'منح أيام' : 'خصم أيام'),
+      ref, monthKey(new Date()));
+  } catch (err) {}
+  logAction(who, req.mode === 'set' ? 'ضبط الرصيد' : 'إضافة أيام', cellText(row.values[row.cols.name]) + ' (' + digitsOnly(row.values[row.cols.id]) + ')', cellText(book.header[col]) + ': ' + raw + ' ← ' + cell);
+  return jsonResponse({ status: 'ok', cell: cell, before: raw });
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function adminList() {
+  var book = readSheet();
+  var out = [];
+  for (var r = 1; r < book.values.length; r++) {
+    var emp = buildEmployee(book.values[r], book.cols, book.header);
+    if (emp) {
+      emp.locked = isLocked(emp.id);
+      out.push(emp);
+    }
+  }
+  return jsonResponse({ status: 'ok', employees: out });
+}
+
+function adminSetPassword(req, who) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  var next = String(req.newPassword == null ? '' : req.newPassword).trim();
+  if (next && next.length < MIN_CODE_LENGTH) return jsonResponse({ status: 'weak_password' });
+  book.sheet.getRange(row.index + 1, row.cols.pass + 1).setValue(next ? storeCode(next) : '');
+  clearLock(digitsOnly(row.values[row.cols.id]));
+  logAction(who, next ? 'تعيين كود' : 'تصفير كود', cellText(row.values[row.cols.name]), '');
+  return jsonResponse({ status: 'ok' });
+}
+
+function adminUnlock(req, who) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  clearLock(digitsOnly(row.values[row.cols.id]));
+  logAction(who, 'فتح حساب مقفول', cellText(row.values[row.cols.name]), '');
+  return jsonResponse({ status: 'ok' });
+}
+
+function adminBlock(req, who) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  book.sheet.getRange(row.index + 1, row.cols.blocked + 1).setValue(!!req.blocked);
+  logAction(who, req.blocked ? 'حظر' : 'فك حظر', cellText(row.values[row.cols.name]), '');
+  return jsonResponse({ status: 'ok' });
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}

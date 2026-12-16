@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0b2a4a" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="رصيد الإجازات" />
+<meta name="description" content="الاستعلام عن رصيد الإجازات للعاملين بالإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين - مترو الأنفاق" />
+<title>رصيد الإجازات — مترو الأنفاق</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" type="image/png" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<link rel="stylesheet" href="styles.css?v=14" />
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-bar">
+    <div class="brandmark">
+      <img src="logo_metro_leaves.jpg" alt="شعار مترو الأنفاق" />
+      <div class="brandmark-text">
+        <p class="org"><span class="org-long" data-i18n="orgShort">الإدارة العامة للإعلام والعلاقات العامة</span><span class="org-short" data-i18n="orgTiny">الإعلام والعلاقات العامة</span></p>
+        <p class="sub" data-i18n="orgSub">الشركة المصرية لإدارة وتشغيل مترو الأنفاق</p>
+      </div>
+    </div>
+    <div class="toolrow">
+      <button class="iconbtn" id="btnBell" type="button" aria-label="التنبيهات" title="التنبيهات">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="dot hidden" id="bellDot"></span>
+      </button>
+      <button class="iconbtn" id="btnLang" type="button" aria-label="تغيير اللغة" title="تغيير اللغة">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18"/></svg>
+      </button>
+      <button class="iconbtn" id="btnTheme" type="button" aria-label="الوضع الليلي" title="الوضع الليلي">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" id="themeIcon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <button class="iconbtn hidden" id="btnLogout" type="button" aria-label="خروج" title="خروج">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="person-lockup" id="lockup">
+    <p class="eyebrow" data-i18n="eyebrow">نظام الاستعلام الذاتي</p>
+    <div class="lockup-name">
+      <h1 id="lockupTitle" data-i18n="appName">رصيد الإجازات</h1>
+      <span class="badge-chip hidden" id="lockupBadge"></span>
+    </div>
+    <p class="lockup-role hidden" id="lockupRole"></p>
+    <p class="meta" id="lockupMeta"></p>
+    <p class="lockup-org" data-i18n="org">الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين</p>
+  </div>
+
+</header>
+
+<main class="page">
+
+  <!-- 1) تسجيل الدخول -->
+  <section id="viewLogin" class="card">
+    <div class="card-head">
+      <h2 class="card-title" data-i18n="loginTitle">تسجيل الدخول</h2>
+    </div>
+    <div id="loginAlert"></div>
+    <form id="loginForm" novalidate>
+      <div class="field">
+        <label for="identifier" data-i18n="identifierLabel">رقم البصمة أو رقم الموبايل</label>
+        <input id="identifier" name="identifier" type="text" inputmode="numeric" autocomplete="username"
+               placeholder="22373" aria-describedby="identifierHint" required />
+        <p class="hint" id="identifierHint" data-i18n="identifierHint">اكتب رقم البصمة أو رقم الموبايل المسجل عند الإدارة.</p>
+      </div>
+      <div class="field">
+        <label for="loginMobile" data-i18n="mobileLabel">رقم الموبايل المسجل</label>
+        <input id="loginMobile" name="loginMobile" type="tel" inputmode="tel" autocomplete="tel"
+               placeholder="01xxxxxxxxx" aria-describedby="loginMobileHint" />
+        <p class="hint" id="loginMobileHint" data-i18n="mobileHint">مطلوب في أول دخول فقط، مع رقم البصمة. في الدخول العادي اتركه فارغاً.</p>
+      </div>
+      <div class="field">
+        <label for="password" data-i18n="passwordLabel">الكود السري</label>
+        <input id="password" name="password" type="password" autocomplete="current-password"
+               placeholder="••••" aria-describedby="passwordHint" />
+        <p class="hint" id="passwordHint" data-i18n="passwordHint">اتركه فارغاً في أول دخول، وسيُطلب منك إنشاء كود خاص بك.</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="loginSubmit" type="submit" data-i18n="loginBtn">دخول</button>
+        <button class="btn btn-quiet" id="toAdmin" type="button" data-i18n="adminLink">دخول مسؤول النظام</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 2) تعيين كود سري -->
+  <section id="viewSetup" class="card hidden">
+    <div class="card-head">
+      <h2 class="card-title" data-i18n="setupTitle">إنشاء كود سري</h2>
+    </div>
+    <div id="setupAlert"></div>
+    <p class="card-note" id="setupWelcome"></p>
+    <form id="setupForm" novalidate style="margin-top:16px">
+      <div class="field">
+        <label for="newPass" data-i18n="newPassLabel">الكود السري الجديد</label>
+        <input id="newPass" type="password" autocomplete="new-password" placeholder="٤ خانات على الأقل" />
+        <p class="hint" data-i18n="newPassHint">٤ خانات على الأقل، حروف أو أرقام. احتفظ به، فهو مفتاحك في كل مرة.</p>
+      </div>
+      <div class="field">
+        <label for="confirmPass" data-i18n="confirmPassLabel">تأكيد الكود</label>
+        <input id="confirmPass" type="password" autocomplete="new-password" placeholder="أعد كتابة الكود" />
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="setupSubmit" type="submit" data-i18n="setupBtn">حفظ الكود والدخول</button>
+        <button class="btn btn-ghost" id="setupCancel" type="button" data-i18n="cancel">إلغاء</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 3) شاشة الموظف -->
+  <section id="viewEmployee" class="hidden">
+    <div id="employeeAlert"></div>
+    <p class="welcome hidden" id="welcomeLine"></p>
+    <div id="changeNotice"></div>
+    <div id="leavesList"></div>
+    <div class="card">
+      <div class="card-head"><h2 class="card-title" data-i18n="detailsTitle">بيانات الحساب</h2></div>
+      <dl class="kv" id="employeeFacts"></dl>
+    </div>
+    <div class="card support">
+      <div class="card-head"><h2 class="card-title" data-i18n="supportTitle">محتاج مساعدة؟</h2></div>
+      <p class="card-note" data-i18n="supportText">لو رقمك مش مطابق، أو محتاج مساعدة في الكود، كلّم المسؤول.</p>
+      <div class="contact support-actions">
+        <a class="btn btn-wa" href="https://wa.me/201222876099?text=%D8%A7%D9%84%D8%B3%D9%84%D8%A7%D9%85+%D8%B9%D9%84%D9%8A%D9%83%D9%85%D8%8C+%D9%85%D8%AD%D8%AA%D8%A7%D8%AC+%D9%85%D8%B3%D8%A7%D8%B9%D8%AF%D8%A9+%D9%81%D9%8A+%D8%AA%D8%B7%D8%A8%D9%8A%D9%82+%D8%B1%D8%B5%D9%8A%D8%AF+%D8%A7%D9%84%D8%A5%D8%AC%D8%A7%D8%B2%D8%A7%D8%AA." target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z"/><path d="M8.8 8.6c.3-.4.8-.4 1 0l.6 1.2c.2.3.1.7-.1.9l-.5.4c.6 1.1 1.5 2 2.6 2.6l.4-.5c.2-.2.6-.3.9-.1l1.2.6c.4.2.4.7 0 1-1.4.9-3.8-.3-5.1-1.6-1.3-1.3-2.5-3.7-1-5.1z"/></svg>
+          <span data-i18n="supportWa">تواصل مع المسؤول</span>
+        </a>
+        <a class="btn btn-call" href="tel:+201222876099">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16.5 16.5 0 0 1 4.5 5.5a2 2 0 0 1 2-2z"/></svg>
+          <span data-i18n="callLabel">اتصال</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4) دخول المسؤول -->
+  <section id="viewAdminLogin" class="card hidden">
+    <div class="card-head"><h2 class="card-title" data-i18n="adminLoginTitle">دخول مسؤول النظام</h2></div>
+    <div id="adminLoginAlert"></div>
+    <form id="adminLoginForm" novalidate>
+      <div class="field">
+        <label for="adminPass" data-i18n="adminPassLabel">كود المسؤول</label>
+        <input id="adminPass" type="password" autocomplete="current-password" placeholder="••••••" />
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="adminLoginSubmit" type="submit" data-i18n="adminLoginBtn">دخول لوحة التحكم</button>
+        <button class="btn btn-ghost" id="adminBack" type="button" data-i18n="back">رجوع</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 5) لوحة الإدارة -->
+  <section id="viewAdmin" class="hidden">
+    <div id="adminAlert"></div>
+    <div id="adminBrief"></div>
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title" data-i18n="adminTitle">لوحة التحكم</h2>
+        <p class="card-note" id="adminCount"></p>
+      </div>
+      <div class="toolbar">
+        <div class="field" style="margin:0">
+          <label for="adminSearch" class="hidden" data-i18n="searchLabel">بحث</label>
+          <input id="adminSearch" type="search" placeholder="ابحث بالاسم أو رقم البصمة أو الموبايل" />
+        </div>
+        <div class="toolbar-row">
+          <button class="chip" id="chipAll" type="button" aria-pressed="true"><span data-i18n="chipAll">عرض الكل</span> <span class="count" id="countAll">0</span></button>
+          <button class="chip" id="chipRenew" type="button" aria-pressed="false"><span data-i18n="chipRenew">قرب التجديد (خلال ٣٠ يوم)</span> <span class="count" id="countRenew">0</span></button>
+          <button class="chip" id="chipSort" type="button" aria-pressed="false"><span data-i18n="chipSort">الأقل رصيداً</span></button>
+        </div>
+      </div>
+      <div id="adminList"></div>
+    </div>
+    <div id="adminsCard"></div>
+  </section>
+
+  <p class="foot" data-i18n="foot">الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين · نظام الاستعلام الذاتي</p>
+</main>
+
+<div class="installbar hidden" id="installBar">
+  <p data-i18n="installText">ثبّت التطبيق على شاشة هاتفك للوصول السريع.</p>
+  <button class="btn btn-primary btn-sm" id="installBtn" type="button" data-i18n="installBtn">تثبيت</button>
+  <button class="iconbtn" id="installClose" type="button" aria-label="إغلاق" style="background:transparent;border:0;color:var(--ink-2);width:36px;height:36px">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </button>
+</div>
+
+<script src="mock.js"></script>
+<script src="app.js?v=23"></script>
+</body>
+</html>

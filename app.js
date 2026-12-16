@@ -1,0 +1,1519 @@
+/* رصيد الإجازات — منطق التطبيق
+   كل الطلبات تذهب إلى Google Apps Script، وكل نص يظهر للمستخدم يأتي من القاموس أدناه. */
+
+const API_URL = "https://script.google.com/macros/s/AKfycbyILGGkn8kpYNC06bWpTZQ0hlSiR5y7oOCxn-Ia68gf92Iwd6x9YoPr6k4zurFb-TlioQ/exec";
+const REQUEST_TIMEOUT_MS = 15000;
+
+/* --------------------------------------------------------------- أرقام وصيغ الجمع */
+const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+function fmtNum(value) {
+  const raw = String(value == null ? "" : value);
+  if (state.lang !== "ar") return raw;
+  return raw.replace(/[0-9]/g, (d) => AR_DIGITS[Number(d)]);
+}
+function arPlural(n, forms) {
+  const v = Math.abs(Number(n));
+  if (!isFinite(v)) return forms.many;
+  if (v === 0) return forms.zero;
+  if (v === 1) return forms.one;
+  if (v === 2) return forms.two;
+  if (v >= 3 && v <= 10) return forms.few;
+  return forms.many;
+}
+function fmtDate(value) {
+  const raw = String(value == null ? "" : value).trim();
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[1]}/${Number(m[2])}/${Number(m[3])}` : raw;
+}
+const DAY_FORMS = { zero: "يوم", one: "يوم", two: "يومان", few: "أيام", many: "يومًا" };
+function days(n) {
+  const v = Math.abs(Number(n));
+  if (state.lang === "ar") {
+    if (v === 1) return "يوم";
+    if (v === 2) return "يومان";
+  }
+  return `${fmtNum(n)} ${arPlural(n, DAY_FORMS)}`;
+}
+
+/* --------------------------------------------------------------- الترجمة */
+const I18N = {
+  ar: {
+    org: "الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين",
+    orgShort: "الإدارة العامة للإعلام والعلاقات العامة",
+    orgTiny: "الإعلام والعلاقات العامة",
+    orgSub: "الشركة المصرية لإدارة وتشغيل مترو الأنفاق",
+    eyebrow: "نظام الاستعلام الذاتي",
+    appName: "رصيد الإجازات",
+    loginTitle: "تسجيل الدخول",
+    identifierLabel: "رقم البصمة أو رقم الموبايل",
+    identifierHint: "اكتب رقم البصمة أو رقم الموبايل المسجل عند الإدارة.",
+    mobileLabel: "رقم الموبايل المسجل",
+    mobileHint: "مطلوب في أول دخول فقط، مع رقم البصمة. في الدخول العادي اتركه فارغاً.",
+    passwordLabel: "الكود السري",
+    passwordHint: "اتركه فارغاً في أول دخول، وسيُطلب منك إنشاء كود خاص بك.",
+    loginBtn: "دخول",
+    adminLink: "دخول مسؤول النظام",
+    setupTitle: "إنشاء كود سري",
+    newPassLabel: "الكود السري الجديد",
+    newPassHint: "٤ خانات على الأقل، حروف أو أرقام. احتفظ به، فهو مفتاحك في كل مرة.",
+    confirmPassLabel: "تأكيد الكود",
+    setupBtn: "حفظ الكود والدخول",
+    cancel: "إلغاء",
+    back: "رجوع",
+    detailsTitle: "بيانات الحساب",
+    adminLoginTitle: "دخول مسؤول النظام",
+    adminPassLabel: "كود المسؤول",
+    adminLoginBtn: "دخول لوحة التحكم",
+    adminTitle: "لوحة التحكم",
+    searchLabel: "بحث",
+    searchPlaceholder: "ابحث بالاسم أو رقم البصمة أو الموبايل",
+    chipAll: "عرض الكل",
+    chipRenew: "قرب التجديد (خلال ٣٠ يوم)",
+    chipSort: "الأقل رصيداً",
+    foot: "الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين · نظام الاستعلام الذاتي",
+    installText: "ثبّت التطبيق على شاشة هاتفك للوصول السريع.",
+    installBtn: "تثبيت",
+    entitled: "المستحق",
+    used: "المستهلك",
+    remaining: "المتبقي",
+    day: "يوم",
+    days: "يوم",
+    takenNote: (n) => `تم الحصول على ${days(n)} إجازة`,
+    employeeNo: "رقم البصمة",
+    mobile: "الموبايل",
+    contract: "نوع التعاقد",
+    renewal: "تاريخ التجديد",
+    renewalIn: "باقي على التجديد",
+    renewalInShort: "تجديد بعد",
+    previous: "الرصيد السابق",
+    deducted: "أجازة بالخصم",
+    notGiven: "غير مذكور",
+    renewDue: (n) => (n < 0 ? `متأخر ${days(Math.abs(n))}` : n === 0 ? "التجديد اليوم" : `تجديد بعد ${days(n)}`),
+    noMobile: "لا يوجد رقم مسجل",
+    whatsapp: "واتساب",
+    call: "اتصال",
+    changePass: "تغيير الكود",
+    block: "حظر",
+    unblock: "فك الحظر",
+    statusActive: "مفعّل",
+    statusNew: "أول دخول",
+    statusNoMobile: "بدون موبايل",
+    statusBlocked: "محظور",
+    errWrong: "الكود السري غير صحيح. راجع الكود وجرّب مرة أخرى، أو اطلب من الإدارة تصفيره.",
+    errFirstEntry: "البيانات غير مطابقة. راجع رقم البصمة والموبايل المسجل، أو كلّم الإدارة.",
+    errNotFound: "الرقم غير مسجل عند الإدارة. راجع رقم البصمة أو الموبايل، أو كلّم المسؤول.",
+    errBlocked: "هذا الحساب موقوف من الاستعلام. كلّم مسؤول الإدارة لإعادة تفعيله.",
+    errLocked: "تم قفل الحساب بعد ٣ محاولات غير صحيحة. كلّم المسؤول لفتحه.",
+    errWeak: "الكود قصير. اختر ٤ خانات على الأقل.",
+    errMismatch: "الكود وتأكيده غير متطابقين. أعد كتابتهما بنفس الصيغة.",
+    errAlreadySet: "هذا الحساب له كود بالفعل. سجّل الدخول بالكود الحالي، أو اطلب من الإدارة تصفيره.",
+    errEmpty: "اكتب رقم البصمة أو الموبايل أولاً.",
+    errNetwork: "تعذّر الوصول للخادم. تأكد من اتصال الإنترنت ثم أعد المحاولة.",
+    errSlow: "الخادم بطيء في الرد الآن. انتظر لحظة ثم اضغط دخول مرة أخرى.",
+    errServer: "حدث خطأ في الخادم ولم يتم تنفيذ الطلب. جرّب مرة أخرى، وإذا تكرر كلّم المسؤول.",
+    errAdminPass: "كود المسؤول غير صحيح.",
+    errLoad: "تعذّر تحميل قائمة الموظفين. اسحب للتحديث أو أعد المحاولة.",
+    okPassChanged: (name) => `تم تحديث كود ${name}.`,
+    okPassCleared: (name) => `تم تصفير كود ${name}، وسيُنشئ كوداً جديداً عند دخوله القادم.`,
+    okBlocked: (name) => `تم حظر ${name} ومنعه من الاستعلام.`,
+    okUnblocked: (name) => `تم فك الحظر عن ${name}.`,
+    okSaved: "تم حفظ الكود. أهلاً بك.",
+    promptPass: (name, id) => `كود جديد للموظف ${name} (${id})\n\nاكتب الكود ثم موافق لتعيينه فوراً.\nأو اتركه فارغاً واضغط موافق ليجبر الموظف على إنشاء كود جديد عند دخوله القادم.`,
+    emptySearch: "لا يوجد من يطابق بحثك.",
+    emptySearchHint: "جرّب الاسم أو رقم البصمة أو الموبايل، أو امسح خانة البحث.",
+    emptySheet: "لا يوجد موظفون في الجدول بعد.",
+    emptySheetHint: "أضف الموظفين في ورقة Employees داخل جدول جوجل، وسيظهرون هنا.",
+    emptyRenew: "لا أحد قريب من التجديد خلال ٣٠ يوماً.",
+    emptyRenewHint: "اختر «عرض الكل» لرؤية الجميع.",
+    bellTitle: "تنبيهات التجديد",
+    bellEmpty: "لا تنبيهات الآن.",
+    loading: "جارٍ التحميل…",
+    working: "جارٍ التنفيذ…",
+    results: (n) => `${fmtNum(n)} ${arPlural(n, { zero: "موظف", one: "موظف", two: "موظفان", few: "موظفين", many: "موظفًا" })}`,
+    renewChipNote: (n) => `${n} قرب التجديد`,
+    confirmBlock: (name) => `حظر ${name}؟ لن يستطيع الاستعلام حتى تفك الحظر.`,
+    welcomePrefix: "مرحباً يا",
+    noticeTitle: "تغيّر رصيدك من آخر زيارة",
+    noticeHint: "هذه الأرقام وصلت من الإدارة بعد آخر مرة فتحت فيها التطبيق.",
+    noticeClose: "إخفاء التنبيه",
+    noticeSound: "تشغيل الصوت",
+    roseBy: (n) => `${n >= 3 ? "زادت" : "زاد"} ${deltaDays(n)}`,
+    fellBy: (n) => `${n >= 3 ? "نقصت" : "نقص"} ${deltaDays(n)}`,
+    fromTo: (a, b) => `من ${a} إلى ${b}`,
+    supportTitle: "محتاج مساعدة؟",
+    supportText: "لو رقمك مش مطابق، أو محتاج مساعدة في الكود، كلّم المسؤول.",
+    supportWa: "تواصل مع المسؤول",
+    callLabel: "اتصال",
+    statusLocked: "مقفول",
+    briefTitle: "نشاط اليوم",
+    briefSub: "من دخل التطبيق اليوم، وكم مرة.",
+    briefNone: "لا أحد دخل اليوم بعد.",
+    briefAbsent: "لم يدخلوا اليوم",
+    briefAbsentNone: "الجميع دخل.",
+    failTitle: "محاولات دخول فاشلة",
+    failNone: "لا محاولات فاشلة.",
+    unlockBtn: "فتح الحساب",
+    daysAdd: "إضافة أيام",
+    daysCut: "خصم أيام",
+    daysSet: "ضبط الرصيد",
+    deleteBtn: "حذف الموظف",
+    confirmDelete: (name) => `سيُنقل ${name} إلى الأرشيف بكل بياناته، ويختفي من القائمة ومن الدخول. يمكن الرجوع إليه من ورقة الأرشيف. متابعة؟`,
+    okArchived: (name) => `تم نقل ${name} إلى الأرشيف.`,
+    adminsTitle: "المسؤولون",
+    adminsNote: "الإضافة والحذف لصاحب النظام فقط. الإيقاف يوقف الدخول ويحفظ السجل.",
+    addAdminBtn: "إضافة مسؤول",
+    disableAdmin: "إيقاف",
+    enableAdmin: "تفعيل",
+    removeAdmin: "حذف",
+    adminCodeBtn: "تغيير الكود",
+    primaryChip: "صاحب النظام",
+    inactiveChip: "موقوف",
+    promptAddAdmin: "اسم المسؤول الجديد، ثم كود يكتبه هو.",
+    promptAdminCode: (name) => `كود جديد للمسؤول ${name}.`,
+    promptDays: (type) => `عدد الأيام لـ ${type}: رقم موجب للإضافة، وسالب للخصم.`,
+    promptSet: (type) => `الرصيد المتبقي الجديد لـ ${type}.`,
+    okDays: (type, cell) => `تم تحديث ${type}: ${cell}`,
+    errNotAllowed: "هذا الإجراء لصاحب النظام فقط.",
+    errCodeTaken: "هذا الكود مستخدم بالفعل لمسؤول آخر. اختر كوداً مختلفاً.",
+    errNameTaken: "يوجد مسؤول بهذا الاسم.",
+    errNegative: "الرصيد لا يمكن أن يكون أقل من صفر.",
+    okAdminAdded: "تمت إضافة المسؤول.",
+    okAdminCode: "تم تغيير كود المسؤول.",
+    okAdminDisabled: "تم إيقاف المسؤول.",
+    okAdminEnabled: "تم تفعيل المسؤول.",
+    okAdminRemoved: "تم حذف المسؤول.",
+    errPrimaryLocked: "لا يمكن إيقاف أو حذف صاحب النظام.",
+    feedLive: "يتحدث تلقائياً كل ٢٠ ثانية وهو مفتوح.",
+    saveBtn: "حفظ",
+    codeLabel: (name) => `كود جديد لـ ${name}`,
+    codeHint: "اتركه فارغاً واضغط حفظ ليُنشئ كوداً جديداً عند دخوله القادم.",
+    daysLabel: (type, mode) => mode === "set" ? `الرصيد المتبقي لـ ${type}` : `أيام ${type}`,
+    daysHint: "موجب للإضافة، سالب للخصم.",
+    adminNameLabel: "اسم المسؤول",
+    adminCodeLabel: "الكود",
+    pushTitle: "تنبيهات الهاتف",
+    pushNote: "فعّل التنبيهات على هذا الجهاز ليجيك إشعار عند دخول موظف أو محاولة دخول فاشلة.",
+    pushEnable: "تفعيل التنبيهات",
+    pushOn: "التنبيهات مفعّلة على هذا الجهاز",
+    pushBlocked: "المتصفح رفض الإذن. افتح إعدادات الموقع في المتصفح واسمح بالإشعارات، ثم اضغط تفعيل مرة أخرى.",
+    pushUnsupported: "هذا المتصفح لا يدعم التنبيهات.",
+    pushErr: "تعذّر تفعيل التنبيهات. جرّب تاني.",
+    pushBusy: "جارٍ التفعيل…",
+    pushRetry: "إعادة المحاولة",
+    addAdminHint: "اكتب الاسم والكود الذي سيستخدمه."
+  },
+  en: {
+    org: "General Administration for Information, Public Relations and Citizen Service",
+    orgShort: "General Administration for Information & Public Relations",
+    orgTiny: "Information & Public Relations",
+    orgSub: "The Egyptian Company for Metro Management and Operation",
+    eyebrow: "Self-service portal",
+    appName: "Leave balance",
+    loginTitle: "Sign in",
+    identifierLabel: "Fingerprint number or mobile number",
+    identifierHint: "Enter the fingerprint number or the mobile number registered with the administration.",
+    mobileLabel: "Registered mobile number",
+    mobileHint: "Needed on first entry only, together with the fingerprint number. Leave it empty for a normal sign-in.",
+    passwordLabel: "Secret code",
+    passwordHint: "Leave it empty on first sign-in and you will be asked to create your own code.",
+    loginBtn: "Sign in",
+    adminLink: "Administrator sign-in",
+    setupTitle: "Create your secret code",
+    newPassLabel: "New secret code",
+    newPassHint: "At least 4 characters, letters or numbers. Keep it, it is your key every time.",
+    confirmPassLabel: "Confirm the code",
+    setupBtn: "Save the code and sign in",
+    cancel: "Cancel",
+    back: "Back",
+    detailsTitle: "Account details",
+    adminLoginTitle: "Administrator sign-in",
+    adminPassLabel: "Administrator code",
+    adminLoginBtn: "Open the dashboard",
+    adminTitle: "Dashboard",
+    searchLabel: "Search",
+    searchPlaceholder: "Search by name, fingerprint or mobile",
+    chipAll: "Show all",
+    chipRenew: "Renewing soon (30 days)",
+    chipSort: "Lowest balance",
+    foot: "General Administration for Information, Public Relations and Citizen Service · Self-service portal",
+    installText: "Install the app on your phone for quick access.",
+    installBtn: "Install",
+    entitled: "Entitled",
+    used: "Taken",
+    remaining: "Remaining",
+    day: "day",
+    days: "days",
+    takenNote: (n) => `${n} days taken this year`,
+    employeeNo: "Fingerprint",
+    mobile: "Mobile",
+    contract: "Contract",
+    renewal: "Renewal date",
+    renewalIn: "Renewal in",
+    renewalInShort: "Renews in",
+    previous: "Previous balance",
+    deducted: "Deducted leave",
+    notGiven: "Not provided",
+    renewDue: (n) => (n < 0 ? `Overdue ${Math.abs(n)} days` : n === 0 ? "Renews today" : `Renews in ${n} days`),
+    noMobile: "No number registered",
+    whatsapp: "WhatsApp",
+    call: "Call",
+    changePass: "Change code",
+    block: "Block",
+    unblock: "Unblock",
+    statusActive: "Active",
+    statusNew: "First entry",
+    statusNoMobile: "No mobile",
+    statusBlocked: "Blocked",
+    errWrong: "That code is not correct. Check it and try again, or ask the administration to reset it.",
+    errFirstEntry: "Those details do not match. Check the fingerprint number and the registered mobile, or speak to the administration.",
+    errNotFound: "This number is not registered. Check the fingerprint or mobile number, or ask the administrator.",
+    errBlocked: "This account is blocked from viewing balances. Ask the administrator to reactivate it.",
+    errLocked: "This account is locked after 3 wrong attempts. Ask the administrator to unlock it.",
+    errWeak: "That code is too short. Use at least 4 characters.",
+    errMismatch: "The code and its confirmation do not match. Type both again.",
+    errAlreadySet: "This account already has a code. Sign in with it, or ask the administration to reset it.",
+    errEmpty: "Enter the fingerprint or mobile number first.",
+    errNetwork: "Cannot reach the server. Check your connection and try again.",
+    errSlow: "The server is slow right now. Wait a moment and press sign in again.",
+    errServer: "The server could not complete the request. Try again, and tell the administrator if it repeats.",
+    errAdminPass: "That administrator code is not correct.",
+    errLoad: "Could not load the employee list. Try again.",
+    okPassChanged: (name) => `${name}'s code was updated.`,
+    okPassCleared: (name) => `${name}'s code was cleared. They will create a new one next time.`,
+    okBlocked: (name) => `${name} is now blocked.`,
+    okUnblocked: (name) => `${name} is no longer blocked.`,
+    okSaved: "Code saved. Welcome.",
+    promptPass: (name, id) => `New code for ${name} (${id})\n\nType a code and press OK to set it now.\nOr leave it empty and press OK to force a new code on their next sign-in.`,
+    emptySearch: "Nobody matches your search.",
+    emptySearchHint: "Try the name, the fingerprint or the mobile number, or clear the search.",
+    emptySheet: "There are no employees in the sheet yet.",
+    emptySheetHint: "Add employees to the Employees sheet in Google Sheets and they will appear here.",
+    emptyRenew: "Nobody is renewing within 30 days.",
+    emptyRenewHint: "Choose “Show all” to see everyone.",
+    bellTitle: "Renewal alerts",
+    bellEmpty: "No alerts right now.",
+    loading: "Loading…",
+    working: "Working…",
+    results: (n) => `${n} employees`,
+    renewChipNote: (n) => `${n} renewing soon`,
+    confirmBlock: (name) => `Block ${name}? They will not be able to view balances until you unblock them.`,
+    welcomePrefix: "Welcome,",
+    noticeTitle: "Your balance changed since your last visit",
+    noticeHint: "These numbers came from the administration after the last time you opened the app.",
+    noticeClose: "Dismiss the notice",
+    noticeSound: "Play the sound",
+    roseBy: (n) => `up ${deltaDays(n)}`,
+    fellBy: (n) => `down ${deltaDays(n)}`,
+    fromTo: (a, b) => `from ${a} to ${b}`,
+    supportTitle: "Need help?",
+    supportText: "If a number does not match your records, or you need help with your code, speak to the administrator.",
+    supportWa: "Contact the administrator",
+    callLabel: "Call",
+    statusLocked: "Locked",
+    briefTitle: "Today",
+    briefSub: "Who signed in today, and how many times.",
+    briefNone: "Nobody has signed in today.",
+    briefAbsent: "Not signed in today",
+    briefAbsentNone: "Everyone signed in.",
+    failTitle: "Failed sign-ins",
+    failNone: "No failed sign-ins.",
+    unlockBtn: "Unlock",
+    daysAdd: "Add days",
+    daysCut: "Remove days",
+    daysSet: "Set balance",
+    deleteBtn: "Delete person",
+    confirmDelete: (name) => `${name} will be moved to the archive with all their data and removed from the list and from sign-in. You can find them in the archive sheet. Continue?`,
+    okArchived: (name) => `${name} was moved to the archive.`,
+    adminsTitle: "Administrators",
+    adminsNote: "Only the owner can add or remove. Disabling stops sign-in and keeps the record.",
+    addAdminBtn: "Add administrator",
+    disableAdmin: "Disable",
+    enableAdmin: "Enable",
+    removeAdmin: "Remove",
+    adminCodeBtn: "Change code",
+    primaryChip: "Owner",
+    inactiveChip: "Disabled",
+    promptAddAdmin: "Name of the new administrator, then a code they will use.",
+    promptAdminCode: (name) => `New code for ${name}.`,
+    promptDays: (type) => `Days for ${type}: a positive number adds, a negative number removes.`,
+    promptSet: (type) => `New remaining balance for ${type}.`,
+    okDays: (type, cell) => `${type} updated: ${cell}`,
+    errNotAllowed: "Only the owner can do this.",
+    errCodeTaken: "That code already belongs to another administrator. Choose a different one.",
+    errNameTaken: "An administrator with that name already exists.",
+    errNegative: "The balance cannot go below zero.",
+    okAdminAdded: "Administrator added.",
+    okAdminCode: "Administrator code changed.",
+    okAdminDisabled: "Administrator disabled.",
+    okAdminEnabled: "Administrator enabled.",
+    okAdminRemoved: "Administrator removed.",
+    errPrimaryLocked: "The owner cannot be disabled or removed.",
+    feedLive: "Updates by itself every 20 seconds while this page is open.",
+    saveBtn: "Save",
+    codeLabel: (name) => `New code for ${name}`,
+    codeHint: "Leave it empty and save to force a new code on their next sign-in.",
+    daysLabel: (type, mode) => mode === "set" ? `Remaining balance for ${type}` : `Days for ${type}`,
+    daysHint: "A positive number adds, a negative number removes.",
+    adminNameLabel: "Administrator name",
+    adminCodeLabel: "Code",
+  pushTitle: "Phone alerts",
+  pushNote: "Turn on alerts on this device to get a notification when someone signs in or a sign-in fails.",
+  pushEnable: "Turn on alerts",
+  pushOn: "Alerts are on for this device",
+  pushBlocked: "The browser refused permission. Allow notifications for this site in the browser settings, then press turn on again.",
+  pushUnsupported: "This browser does not support notifications.",
+  pushErr: "Could not turn alerts on. Try again.",
+  pushBusy: "Turning on…",
+  pushRetry: "Try again",
+    addAdminHint: "Type the name and the code they will use."
+  }
+};
+
+/* --------------------------------------------------------------- الحالة */
+Object.assign(I18N.ar, {
+  monthTitle: "السجل الشهري",
+  monthNote: "كل اللي اتحرك على الأرصدة في الشهر ده، من سجل الحركة.",
+  monthStarts: "السجل بيبدأ من النهارده. الشهور اللي قبل كده ملهاش حركة مسجّلة.",
+  monthPrev: "الشهر السابق",
+  monthNext: "الشهر التالي",
+  monthPick: "اختار الشهر",
+  monthLoading: "بيحمّل…",
+  monthEmpty: "مفيش حركة مسجّلة في الشهر ده.",
+  monthNoDays: "مفيش أيام",
+  monthTaken: "المأخوذ",
+  monthSickAdd: "تسجيل مرضى",
+  monthSickDays: "أيام مرضي",
+  monthNoteHint: "مرضي مش رصيد: بيتسجل ملاحظة على الشخص في الشهر اللي مختاره، ومش بيغيّر أي رصيد.",
+  okSickNote: (n, m) => `اتسجلت ملاحظة: مرضي ${n} أيام — ${m}`
+});
+Object.assign(I18N.en, {
+  monthTitle: "Monthly history",
+  monthNote: "Every balance movement in this month, from the movement log.",
+  monthStarts: "The log starts today. Earlier months have no recorded movements.",
+  monthPrev: "Previous month",
+  monthNext: "Next month",
+  monthPick: "Pick a month",
+  monthLoading: "Loading…",
+  monthEmpty: "No movements recorded in this month.",
+  monthNoDays: "No days",
+  monthTaken: "taken",
+  monthSickAdd: "Record sick days",
+  monthSickDays: "Sick days",
+  monthNoteHint: "Sick days are a note on the person, not a balance. They never change a balance.",
+  okSickNote: (n, m) => `Note saved: sick ${n} days — ${m}`
+});
+
+Object.assign(I18N.ar, {
+  backfillTitle: "تسجيل واقعة في شهر فات",
+  backfillWarn: "ده سجل لما حصل فعلاً في الشهر ده. مش بيخصم من الرصيد دلوقتي، ومش بيغيّر أي خلية في الجدول.",
+  backfillType: "النوع",
+  backfillDays: "الأيام",
+  backfillNote: "البيان (اختياري)",
+  backfillAdd: "سجّل في الشهر",
+  backfillDone: (n, ty, m) => `اتسجل في السجل: ${ty} ${n} أيام — ${m}`,
+  backfillDup: "الواقعة دي مسجّلة قبل كده بنفس الأيام. لو الأيام مختلفة، سجّل الفرق بس.",
+  backfillNotPast: "الشهر الحالي بيتعدل من أزرار الرصيد عند كل شخص، مش من هنا.",
+  recordedTag: "سجل سابق",
+  currentMonthHint: "الشهر الحالي: أي تعديل على الرصيد بيتم من أزرار ＋ − = عند كل شخص فوق.",
+  errBadDays: "اكتب عدد أيام صحيح."
+});
+Object.assign(I18N.en, {
+  backfillTitle: "Record something that already happened",
+  backfillWarn: "This is a record of what happened in that month. It does not deduct from any balance now and never changes a sheet cell.",
+  backfillType: "Type",
+  backfillDays: "Days",
+  backfillNote: "What it was for (optional)",
+  backfillAdd: "Record in this month",
+  backfillDone: (n, ty, m) => `Recorded: ${ty} ${n} days — ${m}`,
+  backfillDup: "This entry is already recorded with the same days. If the days differ, record only the difference.",
+  backfillNotPast: "The current month is adjusted with the balance buttons on each person, not from here.",
+  recordedTag: "recorded",
+  currentMonthHint: "Current month: balance changes are made with the + - = buttons on each person above.",
+  errBadDays: "Enter a valid number of days."
+});
+
+Object.assign(I18N.ar, {
+  alreadyApplied: "التعديل ده اتسجل قبل كده. الأرقام تحت محدّثة."
+});
+Object.assign(I18N.en, {
+  alreadyApplied: "This change was already applied. The figures below are up to date."
+});
+
+const state = {
+  lang: localStorage.getItem("ml_lang") || "ar",
+  theme: localStorage.getItem("ml_theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+  employee: null,
+  employees: [],
+  adminEmployees: [],
+  filter: "all",
+  sortLow: false,
+  query: "",
+  pendingId: null,
+  pendingMobile: "",
+  adminCode: "",
+  openPerson: null,
+  inflight: false,
+  changes: null,
+  noticeDismissed: false,
+  admins: [],
+  isPrimary: false,
+  activity: null,
+  log: [],
+  month: monthKeyOf(new Date()),
+  monthData: null,
+  rev: "",
+  pendingAdj: {},
+};
+const t = (key, ...args) => {
+  const entry = I18N[state.lang][key];
+  return typeof entry === "function" ? entry(...args) : (entry !== undefined ? entry : key);
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const normDigits = (s) => String(s || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+
+/* --------------------------------------------------------------- الثيم واللغة */
+function applyTheme() {
+  document.documentElement.setAttribute("data-theme", state.theme);
+  localStorage.setItem("ml_theme", state.theme);
+  $("themeIcon").innerHTML = state.theme === "dark"
+    ? '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/>'
+    : '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>';
+}
+function applyLang() {
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
+  localStorage.setItem("ml_lang", state.lang);
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    const entry = I18N[state.lang][key];
+    if (typeof entry === "string") el.textContent = entry;
+  });
+  const search = $("adminSearch");
+  if (search) search.placeholder = t("searchPlaceholder");
+  if (state.employee) renderEmployee();
+  if (state.adminEmployees.length) renderAdmin();
+  if (state.pendingId) showView("viewSetup");
+}
+
+/* --------------------------------------------------------------- الشبكة */
+async function api(payload) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(payload), signal: controller.signal });
+    if (!res.ok) throw Object.assign(new Error("http"), { kind: "server" });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch (e) { throw Object.assign(new Error("parse"), { kind: "server" }); }
+  } catch (err) {
+    if (err.kind) throw err;
+    if (err.name === "AbortError") throw Object.assign(new Error("slow"), { kind: "slow" });
+    throw Object.assign(new Error("network"), { kind: "network" });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const errorText = (err) => (err && err.kind === "slow" ? t("errSlow") : err && err.kind === "network" ? t("errNetwork") : t("errServer"));
+
+/* --------------------------------------------------------------- واجهة */
+function setText(id, value) { const el = $(id); if (el) el.textContent = value; }
+const VIEWS = ["viewLogin", "viewSetup", "viewEmployee", "viewAdminLogin", "viewAdmin"];
+function showView(name) {
+  VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
+  $("btnLogout").classList.toggle("hidden", name === "viewLogin" || name === "viewAdminLogin" || name === "viewSetup");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  const firstInput = $(name) && $(name).querySelector("input");
+  if (firstInput && window.matchMedia("(min-width: 700px)").matches) setTimeout(() => firstInput.focus(), 60);
+}
+function alertBox(container, kind, message) {
+  const box = $(container);
+  if (!message) { box.innerHTML = ""; return; }
+  const icons = {
+    error: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/></svg>',
+    ok: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>',
+    warn: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5 21 20H3z"/><path d="M12 9.5v5M12 17.5h.01"/></svg>',
+    info: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>'
+  };
+  box.innerHTML = `<div class="alert alert-${kind}" role="alert">${icons[kind] || icons.info}<div>${esc(message)}</div></div>`;
+}
+function setBusy(button, busy, label) {
+  if (!button) return;
+  if (busy) {
+    button.dataset.label = button.textContent;
+    button.disabled = true;
+    button.innerHTML = `<span class="spin"></span><span>${esc(label || t("working"))}</span>`;
+  } else {
+    button.disabled = false;
+    button.textContent = button.dataset.label || button.textContent;
+  }
+}
+function skeleton(n) {
+  return Array.from({ length: n }).map(() => `<div class="skeleton"><div class="sk-line"></div><div class="sk-line short"></div></div>`).join("");
+}
+function emptyState(title, hint, icon) {
+  return `<div class="empty">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${icon || '<path d="M4 6h16M4 12h16M4 18h10"/>'}</svg>
+    <h3>${esc(title)}</h3><p>${esc(hint)}</p></div>`;
+}
+
+/* --------------------------------------------------------------- الموظف */
+function leaveCard(leave) {
+  const remaining = Number(normDigits(leave.remaining));
+  const total = Number(normDigits(leave.total));
+  const low = !isNaN(remaining) && !isNaN(total) && total > 0 && remaining / total <= 0.25;
+  const mid = !isNaN(remaining) && !isNaN(total) && total > 0 && remaining / total <= 0.5 && !low;
+  const badge = isNaN(remaining) ? "" : `<span class="leave-badge ${low ? "low" : mid ? "mid" : ""}">${t("remaining")} ${esc(fmtNum(leave.remaining))}</span>`;
+  const used = leave.used !== undefined && leave.used !== "" ? leave.used : (isNaN(remaining) || isNaN(total) ? "" : String(total - remaining));
+  return `<article class="leave">
+    <div class="leave-top"><h3 class="leave-name">${esc(leave.type)}</h3>${badge}</div>
+    <div class="figures">
+      <div class="figure"><p class="k">${t("entitled")}</p><p class="v num">${esc(leave.total === "" || leave.total === undefined ? "—" : fmtNum(leave.total))}</p></div>
+      <div class="figure"><p class="k">${t("used")}</p><p class="v num">${esc(used === "" || used === undefined ? "—" : fmtNum(used))}</p></div>
+      <div class="figure is-hero"><p class="k">${t("remaining")}</p><p class="v num">${esc(leave.remaining === "" || leave.remaining === undefined ? "—" : fmtNum(leave.remaining))}</p></div>
+    </div>
+    ${used !== "" ? `<p class="card-note" style="margin-top:12px">${esc(t("takenNote", used))}</p>` : ""}
+  </article>`;
+}
+function renderEmployee() {
+  const emp = state.employee;
+  if (!emp) return;
+  renderPersonChrome(emp);
+  $("lockupTitle").textContent = emp.name;
+  $("lockupMeta").innerHTML = `<span>${t("employeeNo")}: <b class="num">${esc(fmtNum(emp.id))}</b></span>` +
+    (emp.mobile ? `<span>${t("mobile")}: <b class="num">${esc(fmtNum(emp.mobile))}</b></span>` : "");
+  $("leavesList").innerHTML = emp.leaves.map(leaveCard).join("");
+  const facts = [];
+  facts.push([t("renewal"), emp.renewalDate ? esc(fmtDate(emp.renewalDate)) : t("notGiven")]);
+  if (emp.renewalInDays !== null && emp.renewalInDays !== undefined) facts.push([t("renewalIn"), t("renewDue", emp.renewalInDays)]);
+  facts.push([t("previous"), emp.previousBalance === "" ? t("notGiven") : `<span class="num">${esc(fmtNum(emp.previousBalance))}</span>`]);
+  facts.push([t("deducted"), emp.deducted === "" ? t("notGiven") : `<span class="num">${esc(fmtNum(emp.deducted))}</span>`]);
+  facts.push([t("contract"), emp.contractType || t("notGiven")]);
+  facts.push([t("mobile"), emp.mobile ? `<span class="num">${esc(fmtNum(emp.mobile))}</span>` : t("notGiven")]);
+  $("employeeFacts").innerHTML = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("");
+}
+
+/* --------------------------------------------------------------- الترحيب والشارة وتنبيه التغيير */
+function renderPersonChrome(emp) {
+  const first = String(emp.name || "").trim().split(/\s+/)[0] || "";
+  const welcome = $("welcomeLine");
+  if (welcome) {
+    welcome.innerHTML = first ? `${esc(t("welcomePrefix"))} <b class="welcome-name">${esc(first)}</b>` : "";
+    welcome.classList.toggle("hidden", !first);
+  }
+  const role = $("lockupRole");
+  if (role) {
+    if (emp.title) { role.textContent = emp.title; role.classList.remove("hidden"); }
+    else { role.textContent = ""; role.classList.add("hidden"); }
+  }
+  const badge = $("lockupBadge");
+  if (badge) {
+    if (emp.badge) { badge.textContent = emp.badge; badge.className = "badge-chip " + badgeClass(emp.badgeColor); }
+    else { badge.textContent = ""; badge.className = "badge-chip hidden"; }
+  }
+  renderNotice();
+}
+/* مقدار التغيّر: العربية لا تقول «٢ يومان»، فنكتب الصيغة كما تُقال */
+function deltaDays(n) {
+  const v = Math.abs(Number(n));
+  if (state.lang === "en") return `${v} ${v === 1 ? "day" : "days"}`;
+  if (v === 1) return "يوم";
+  if (v === 2) return "يومان";
+  if (v >= 3 && v <= 10) return `${fmtNum(v)} أيام`;
+  return `${fmtNum(v)} يومًا`;
+}
+const FIELD_KEYS = { total: "entitled", used: "used", remaining: "remaining" };
+function noticeLines(changes) {
+  const lines = [];
+  ((changes && changes.leaves) || []).forEach((row) => {
+    (row.fields || []).forEach((f) => {
+      lines.push({ what: `${row.type} · ${t(FIELD_KEYS[f.field] || "remaining")}`, from: f.from, to: f.to });
+    });
+  });
+  ["previous", "deducted"].forEach((key) => {
+    const f = changes && changes[key];
+    if (f) lines.push({ what: t(key), from: f.from, to: f.to });
+  });
+  return lines;
+}
+function renderNotice() {
+  const box = $("changeNotice");
+  if (!box) return;
+  const lines = state.noticeDismissed ? [] : noticeLines(state.changes);
+  if (!lines.length) { box.innerHTML = ""; return; }
+  const items = lines.map((line) => {
+    const a = Number(normDigits(line.from));
+    const b = Number(normDigits(line.to));
+    const delta = !isNaN(a) && !isNaN(b) ? b - a : 0;
+    const chip = delta === 0 ? "" :
+      `<span class="chg-delta ${delta < 0 ? "down" : "up"}">${esc(delta < 0 ? t("fellBy", Math.abs(delta)) : t("roseBy", delta))}</span>`;
+    return `<li><span class="chg-what">${esc(line.what)}</span>` +
+      `<span class="chg-val num">${esc(t("fromTo", line.from === "" ? "—" : fmtNum(line.from), line.to === "" ? "—" : fmtNum(line.to)))}</span>${chip}</li>`;
+  }).join("");
+  box.innerHTML = `<div class="notice" role="status">
+    <svg class="notice-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+    <div class="notice-body">
+      <p class="notice-title">${esc(t("noticeTitle"))}</p>
+      <ul class="notice-list">${items}</ul>
+      <p class="notice-hint">${esc(t("noticeHint"))}</p>
+      <button class="btn btn-ghost btn-sm notice-sound hidden" id="noticeSound" type="button">${esc(t("noticeSound"))}</button>
+    </div>
+    <button class="notice-close" id="noticeClose" type="button" aria-label="${esc(t("noticeClose"))}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>`;
+  $("noticeClose").addEventListener("click", () => { state.noticeDismissed = true; box.innerHTML = ""; });
+  const soundBtn = $("noticeSound");
+  if (soundBtn) soundBtn.addEventListener("click", () => { if (audio.play()) soundBtn.classList.add("hidden"); });
+  if (!audio.play() && soundBtn) soundBtn.classList.remove("hidden");
+}
+
+/* الصوت: المتصفح يمنع الصوت قبل لمس الصفحة، فنقول ذلك بدل أن نفشل بصمت */
+const audio = {
+  ctx: null,
+  unlock() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      if (!this.ctx) this.ctx = new AC();
+      if (this.ctx.state === "suspended") this.ctx.resume();
+    } catch (err) { this.ctx = null; }
+  },
+  play() {
+    if (!this.ctx) return false;
+    if (this.ctx.state === "suspended") this.ctx.resume();
+    if (this.ctx.state !== "running") return false;
+    const ctx = this.ctx;
+    const start = ctx.currentTime;
+    [784, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const t0 = start + i * 0.17;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.12, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.45);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.5);
+    });
+    return true;
+  }
+};
+
+/* --------------------------------------------------------------- الدخول */
+async function doLogin(e) {
+  e.preventDefault();
+  audio.unlock();
+  alertBox("loginAlert", null);
+  const identifier = $("identifier").value.trim();
+  const mobile = $("loginMobile").value.trim();
+  const password = $("password").value.trim();
+  if (!identifier) { alertBox("loginAlert", "error", t("errEmpty")); $("identifier").focus(); return; }
+  const btn = $("loginSubmit");
+  setBusy(btn, true);
+  try {
+    const data = await api({ action: "login", id: identifier, password, mobile });
+    if (data.status === "ok") { enterEmployee(data.employee, null, data.changes); return; }
+    if (data.status === "setup_required") {
+      state.pendingId = identifier;
+      state.pendingMobile = mobile;
+      $("setupWelcome").textContent = `${data.name || ""}`;
+      alertBox("setupAlert", "info", t("newPassHint"));
+      showView("viewSetup");
+      return;
+    }
+    if (data.status === "locked") alertBox("loginAlert", "error", t("errLocked"));
+    else if (data.status === "blocked") alertBox("loginAlert", "error", t("errBlocked"));
+    else if (data.status === "not_found") alertBox("loginAlert", "error", t("errNotFound"));
+    else if (data.status === "wrong_password") alertBox("loginAlert", "error", password ? t("errWrong") : t("errFirstEntry"));
+    else alertBox("loginAlert", "error", t("errServer"));
+  } catch (err) {
+    alertBox("loginAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+async function doSetup(e) {
+  e.preventDefault();
+  alertBox("setupAlert", null);
+  const p1 = $("newPass").value.trim();
+  const p2 = $("confirmPass").value.trim();
+  if (p1.length < 4) { alertBox("setupAlert", "error", t("errWeak")); return; }
+  if (p1 !== p2) { alertBox("setupAlert", "error", t("errMismatch")); return; }
+  const btn = $("setupSubmit");
+  setBusy(btn, true);
+  try {
+    const data = await api({ action: "set_password", id: state.pendingId, mobile: state.pendingMobile, newPassword: p1 });
+    if (data.status === "ok") { state.pendingId = null; state.pendingMobile = ""; enterEmployee(data.employee, t("okSaved"), data.changes); return; }
+    if (data.status === "locked") alertBox("setupAlert", "error", t("errLocked"));
+    else if (data.status === "wrong_password") alertBox("setupAlert", "error", t("errFirstEntry"));
+    else if (data.status === "already_set") alertBox("setupAlert", "error", t("errAlreadySet"));
+    else if (data.status === "weak_password") alertBox("setupAlert", "error", t("errWeak"));
+    else if (data.status === "blocked") alertBox("setupAlert", "error", t("errBlocked"));
+    else alertBox("setupAlert", "error", t("errServer"));
+  } catch (err) {
+    alertBox("setupAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+function enterEmployee(emp, message, changes) {
+  state.employee = emp;
+  state.changes = changes || null;
+  state.noticeDismissed = false;
+  showView("viewEmployee");
+  renderEmployee();
+  if (message) alertBox("employeeAlert", "ok", message);
+  $("identifier").value = ""; $("password").value = ""; if ($("loginMobile")) $("loginMobile").value = "";
+}
+
+/* --------------------------------------------------------------- الإدارة */
+async function doAdminLogin(e) {
+  e.preventDefault();
+  alertBox("adminLoginAlert", null);
+  const adminCode = $("adminPass").value.trim();
+  if (!adminCode) { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
+  const btn = $("adminLoginSubmit");
+  setBusy(btn, true);
+  $("adminList").innerHTML = skeleton(3);
+  try {
+    const data = await api({ action: "admin_list", adminCode });
+    if (data.status === "wrong_admin") { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
+    state.adminCode = adminCode;
+    state.adminEmployees = data.employees || [];
+    showView("viewAdmin");
+    $("adminPass").value = "";
+    renderAdmin();
+    await loadAdminSide();
+    loadMonth(state.month);
+    startFeed();
+    syncPush();
+  } catch (err) {
+    alertBox("adminLoginAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+function renewSoon(emp) { return typeof emp.renewalInDays === "number" && emp.renewalInDays >= 0 && emp.renewalInDays <= 30; }
+function visibleEmployees() {
+  let list = state.adminEmployees.slice();
+  if (state.filter === "renew") list = list.filter(renewSoon);
+  const q = normDigits(state.query).trim().toLowerCase();
+  if (q) list = list.filter((e) => String(e.id).toLowerCase().includes(q) || String(e.name).toLowerCase().includes(q) || String(e.mobile || "").includes(q));
+  if (state.sortLow) list.sort((a, b) => heroNumber(a) - heroNumber(b));
+  else list.sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
+  return list;
+}
+function heroNumber(emp) {
+  const annual = emp.leaves[0];
+  const n = annual ? Number(normDigits(annual.remaining)) : NaN;
+  return isNaN(n) ? 9999 : n;
+}
+function statusPill(emp) {
+  if (emp.locked) return `<span class="status locked">${t("statusLocked")}</span>`;
+  if (emp.blocked) return `<span class="status blocked">${t("statusBlocked")}</span>`;
+  if (!emp.mobile) return `<span class="status new">${t("statusNoMobile")}</span>`;
+  return emp.hasPassword ? `<span class="status ok">${t("statusActive")}</span>` : `<span class="status new">${t("statusNew")}</span>`;
+}
+const BADGE_COLORS = {
+  gold: "badge-gold", "ذهبي": "badge-gold", "ذهبية": "badge-gold",
+  silver: "badge-silver", "فضي": "badge-silver", "فضية": "badge-silver",
+  bronze: "badge-bronze", "برونزي": "badge-bronze", "برونزية": "badge-bronze",
+  red: "badge-red", "أحمر": "badge-red", "حمراء": "badge-red",
+  blue: "badge-blue", "أزرق": "badge-blue", "زرقاء": "badge-blue"
+};
+function badgeClass(color) {
+  const key = String(color == null ? "" : color).trim().toLowerCase();
+  return BADGE_COLORS[key] || "badge-neutral";
+}
+function badgeChip(emp) {
+  const text = String(emp && emp.badge ? emp.badge : "").trim();
+  if (!text) return "";
+  return `<span class="badge-chip ${badgeClass(emp.badgeColor)}">${esc(text)}</span>`;
+}
+function personCard(emp) {
+  const open = state.openPerson === emp.id;
+  const annual = emp.leaves[0] || {};
+  const casual = emp.leaves[1] || {};
+  const hero = heroNumber(emp);
+  const heroText = hero === 9999 ? "—" : hero;
+  const lowClass = hero !== 9999 && hero <= 5 ? "is-low" : "";
+  const wa = emp.mobile ? `https://wa.me/2${String(emp.mobile).replace(/^0/, "")}` : "";
+  const detail = open ? `
+    <div class="detail">
+      <dl class="kv">
+        ${emp.leaves.map((l) => `<div class="trio-cell"><dt>${esc(l.type)}</dt><dd class="trio">` +
+          `<span><b class="num">${esc(l.total === "" ? "—" : fmtNum(l.total))}</b><i>${t("entitled")}</i></span>` +
+          `<span><b class="num">${esc(l.used === "" ? "—" : fmtNum(l.used))}</b><i>${t("used")}</i></span>` +
+          `<span><b class="num">${esc(l.remaining === "" ? "—" : fmtNum(l.remaining))}</b><i>${t("remaining")}</i></span>` +
+          `</dd></div>`).join("")}
+        <div><dt>${t("previous")}</dt><dd class="num">${emp.previousBalance === "" ? t("notGiven") : esc(fmtNum(emp.previousBalance))}</dd></div>
+        <div><dt>${t("deducted")}</dt><dd class="num">${emp.deducted === "" ? t("notGiven") : esc(fmtNum(emp.deducted))}</dd></div>
+        <div><dt>${t("renewal")}</dt><dd>${emp.renewalDate ? esc(fmtDate(emp.renewalDate)) : t("notGiven")}</dd></div>
+        <div><dt>${t("renewalIn")}</dt><dd>${typeof emp.renewalInDays === "number" ? `<span class="num">${esc(days(emp.renewalInDays))}</span>` : t("notGiven")}</dd></div>
+        <div><dt>${t("contract")}</dt><dd>${emp.contractType ? esc(emp.contractType) : t("notGiven")}</dd></div>
+        <div><dt>${t("mobile")}</dt><dd>${emp.mobile ? `<span dir="ltr" class="num">${esc(emp.mobile)}</span>` : t("noMobile")}</dd></div>
+      </dl>
+      ${emp.mobile ? `<div class="contact">
+        <a class="btn btn-sm btn-wa" href="${wa}" target="_blank" rel="noopener">${t("whatsapp")}</a>
+        <a class="btn btn-sm btn-call" href="tel:${esc(emp.mobile)}">${t("call")}</a>
+      </div>` : ""}
+      <div class="daybox">
+        <p class="daybox-title">${t("daysAdd")} / ${t("daysCut")} / ${t("daysSet")}</p>
+        ${emp.leaves.map((l, i) => `<div class="dayrow">
+          <span class="dayrow-type">${esc(l.type || "")}</span>
+          <span class="dayrow-val num">${esc(l.remaining === "" ? "—" : fmtNum(l.remaining))}</span>
+          <button class="btn btn-sm btn-ghost" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="add">＋</button>
+          <button class="btn btn-sm btn-ghost" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="cut">−</button>
+          <button class="btn btn-sm btn-ghost" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="set">=</button>
+        </div>`).join("")}
+      </div>
+      <div class="inline-host" id="inline-${esc(emp.id)}"></div>
+      <div class="contact" style="margin-top:12px">
+        ${emp.locked ? `<button class="btn btn-sm btn-primary" data-act="unlock" data-id="${esc(emp.id)}">${t("unlockBtn")}</button>` : ""}
+        <button class="btn btn-sm btn-ghost" data-act="pass" data-id="${esc(emp.id)}">${t("changePass")}</button>
+        <button class="btn btn-sm ${emp.blocked ? "btn-ghost" : "btn-primary"}" data-act="block" data-id="${esc(emp.id)}">${emp.blocked ? t("unblock") : t("block")}</button>
+        ${state.isPrimary ? `<button class="btn btn-sm btn-danger" data-act="delete" data-id="${esc(emp.id)}">${t("deleteBtn")}</button>` : ""}
+      </div>
+    </div>` : "";
+  return `<article class="person ${open ? "is-open" : ""}">
+    <button class="person-row" data-act="toggle" data-id="${esc(emp.id)}" aria-expanded="${open}">
+      <div class="person-id">
+        <p class="person-name">${esc(emp.name)}${badgeChip(emp)}</p>
+        <p class="person-sub">
+          <span>${t("employeeNo")} <b class="num">${esc(fmtNum(emp.id))}</b></span>
+          <span>${esc(annual.type || "")} <b class="num">${esc(annual.remaining === "" || annual.remaining === undefined ? "—" : fmtNum(annual.remaining))}</b></span>
+          <span>${esc(casual.type || "")} <b class="num">${esc(casual.remaining === "" || casual.remaining === undefined ? "—" : fmtNum(casual.remaining))}</b></span>
+          ${typeof emp.renewalInDays === "number" ? `<span class="num" style="white-space:nowrap">${esc(t("renewDue", emp.renewalInDays))}</span>` : ""}
+          ${statusPill(emp)}
+        </p>
+      </div>
+      <div class="person-hero"><div class="big num ${lowClass}">${esc(heroText === "—" ? "—" : fmtNum(heroText))}</div><div class="unit">${t("remaining")}</div></div>
+    </button>
+    ${detail}
+  </article>`;
+}
+/* --------------------------------------------------------------- السجل الشهري */
+const reqId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function monthKeyOf(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
+function monthShift(m, delta) {
+  const [y, mo] = String(m).split("-").map(Number);
+  return monthKeyOf(new Date(y, mo - 1 + delta, 1));
+}
+function monthLabel(m) {
+  const [y, mo] = String(m).split("-").map(Number);
+  if (!y || !mo) return String(m);
+  return new Date(y, mo - 1, 1).toLocaleDateString(state.lang === "ar" ? "ar-EG" : "en-GB", { month: "long", year: "numeric" });
+}
+async function loadMonth(m) {
+  const next = m || monthKeyOf(new Date());
+  if (next !== state.month) { state.month = next; state.monthData = null; }
+  renderMonth();
+  try {
+    const data = await api({ action: "admin_month", adminCode: state.adminCode, month: state.month });
+    if (data && data.status === "ok") state.monthData = data;
+  } catch (err) {}
+  renderMonth();
+}
+function allTypes() {
+  const out = [];
+  (state.adminEmployees || []).forEach((e) => (e.leaves || []).forEach((l) => {
+    if (l.type && out.indexOf(l.type) < 0) out.push(l.type);
+  }));
+  if (out.indexOf("مرضي") < 0) out.push("مرضي");
+  return out;
+}
+function renderMonth() {
+  const box = $("monthCard");
+  if (!box) return;
+  const m = state.month;
+  const data = state.monthData;
+  const ready = !!(data && data.month === m);
+  const isPast = m < monthKeyOf(new Date());
+  const months = (data && data.months) || [m];
+  const opts = months.indexOf(m) < 0 ? [m].concat(months) : months;
+  const rows = ready ? data.employees.map((e) => {
+    const chips = [];
+    (e.types || []).forEach((ty) => {
+      if (ty.days) chips.push(`<span class="mv-type">${esc(ty.type)} <b class="num">${esc(fmtNum(ty.days))}</b></span>`);
+      if (ty.recorded) chips.push(`<span class="mv-type mv-rec">${esc(ty.type)} <b class="num">${esc(fmtNum(ty.recorded))}</b> <i>${esc(t("recordedTag"))}</i></span>`);
+    });
+    const notes = (e.notes || []).map((n) => `<span class="mv-note">${esc(n.type)} ${esc(fmtNum(n.days))} ${esc(days(n.days))}${n.note ? " — " + esc(n.note) : ""}</span>`).join(" ");
+    return `<li class="mv-row">
+      <div class="mv-name">${esc(e.name)}<span class="mv-id num">${esc(fmtNum(e.id))}</span></div>
+      <div class="mv-types">${chips.join("") || `<span class="mv-none">${esc(t("monthNoDays"))}</span>`}</div>
+      <div class="mv-total"><b class="num">${esc(fmtNum(e.taken))}</b><i>${esc(t("monthTaken"))}</i></div>
+      ${notes ? `<div class="mv-notes">${notes}</div>` : ""}
+    </li>`;
+  }).join("") : "";
+  const empOpts = (state.adminEmployees || []).map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("");
+  const typeOpts = allTypes().map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+  const form = isPast ? `
+    <div class="month-note-form">
+      <p class="card-note mv-form-title">${esc(t("backfillTitle"))}</p>
+      <p class="card-note mv-warn">${esc(t("backfillWarn"))}</p>
+      <div class="toolbar-row">
+        <select id="bfEmp" class="month-select" aria-label="${esc(t("monthSickAdd"))}">${empOpts}</select>
+        <select id="bfType" class="month-select" aria-label="${esc(t("backfillType"))}">${typeOpts}</select>
+        <input id="bfDays" type="text" inputmode="numeric" dir="ltr" placeholder="0" class="sick-input" aria-label="${esc(t("backfillDays"))}" />
+      </div>
+      <div class="toolbar-row">
+        <input id="bfNote" type="text" placeholder="${esc(t("backfillNote"))}" class="bf-note" aria-label="${esc(t("backfillNote"))}" />
+        <button class="btn btn-sm btn-primary" type="button" id="bfAdd">${esc(t("backfillAdd"))}</button>
+      </div>
+    </div>` : `
+    <div class="month-note-form">
+      <p class="card-note">${esc(t("currentMonthHint"))}</p>
+      <p class="card-note">${esc(t("monthNoteHint"))}</p>
+      <div class="toolbar-row">
+        <select id="sickEmp" class="month-select" aria-label="${esc(t("monthSickAdd"))}">${empOpts}</select>
+        <input id="sickDays" type="text" inputmode="numeric" dir="ltr" placeholder="0" class="sick-input" aria-label="${esc(t("monthSickDays"))}" />
+        <button class="btn btn-sm btn-primary" type="button" id="sickAdd">${esc(t("monthSickAdd"))}</button>
+      </div>
+    </div>`;
+  box.innerHTML = `<div class="card">
+    <div class="card-head"><h2 class="card-title">${esc(t("monthTitle"))}</h2></div>
+    <div class="month-bar">
+      <button class="btn btn-sm btn-ghost" type="button" data-mv="prev" aria-label="${esc(t("monthPrev"))}">‹</button>
+      <div class="month-now"><b>${esc(monthLabel(m))}</b><span class="num">${esc(fmtNum(m))}</span></div>
+      <button class="btn btn-sm btn-ghost" type="button" data-mv="next" aria-label="${esc(t("monthNext"))}">›</button>
+    </div>
+    <select id="monthSelect" class="month-select" aria-label="${esc(t("monthPick"))}">
+      ${opts.map((x) => `<option value="${esc(x)}"${x === m ? " selected" : ""}>${esc(monthLabel(x))}</option>`).join("")}
+    </select>
+    <p class="card-note">${esc(t("monthNote"))}</p>
+    ${ready ? (rows ? `<ul class="mv-list">${rows}</ul>` : `<p class="card-note">${esc(t("monthEmpty"))}</p>`) : `<p class="card-note">${esc(t("monthLoading"))}</p>`}
+    <p class="card-note mv-starts">${esc(t("monthStarts"))}</p>
+    ${form}
+  </div>`;
+  box.querySelectorAll("[data-mv]").forEach((b) => b.addEventListener("click", () => loadMonth(monthShift(state.month, b.getAttribute("data-mv") === "next" ? 1 : -1))));
+  const sel = $("monthSelect");
+  if (sel) sel.addEventListener("change", () => loadMonth(sel.value));
+  const add = $("sickAdd");
+  if (add) add.addEventListener("click", addSickNote);
+  const bf = $("bfAdd");
+  if (bf) bf.addEventListener("click", addBackfill);
+}
+async function addSickNote() {
+  const emp = $("sickEmp"), daysEl = $("sickDays"), btn = $("sickAdd");
+  if (!emp || !daysEl || !btn) return;
+  const amount = normDigits(daysEl.value).trim();
+  if (!/^[0-9]+$/.test(amount) || Number(amount) <= 0) { alertBox("adminAlert", "error", t("errBadDays")); return; }
+  setBusy(btn, true);
+  try {
+    const data = await api({ action: "admin_note", id: emp.value, days: amount, month: state.month, reqId: reqId(), adminCode: state.adminCode });
+    if (!data || data.status !== "ok") throw Object.assign(new Error("x"), { kind: "server" });
+    daysEl.value = "";
+    await loadMonth(state.month);
+    alertBox("adminAlert", "ok", t("okSickNote", fmtNum(amount), monthLabel(state.month)));
+  } catch (err) {
+    alertBox("adminAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+async function addBackfill() {
+  const emp = $("bfEmp"), type = $("bfType"), daysEl = $("bfDays"), noteEl = $("bfNote"), btn = $("bfAdd");
+  if (!emp || !type || !daysEl || !btn) return;
+  const amount = normDigits(daysEl.value).trim();
+  if (!/^[0-9]+$/.test(amount) || Number(amount) <= 0) { alertBox("adminAlert", "error", t("errBadDays")); return; }
+  setBusy(btn, true);
+  try {
+    const data = await api({ action: "admin_backfill", id: emp.value, type: type.value, days: amount, note: noteEl ? noteEl.value.trim() : "", month: state.month, reqId: reqId(), adminCode: state.adminCode });
+    if (data && data.status === "duplicate") { alertBox("adminAlert", "warn", t("backfillDup")); return; }
+    if (data && data.status === "not_past") { alertBox("adminAlert", "error", t("backfillNotPast")); return; }
+    if (!data || data.status !== "ok") throw Object.assign(new Error("x"), { kind: "server" });
+    daysEl.value = "";
+    if (noteEl) noteEl.value = "";
+    await loadMonth(state.month);
+    alertBox("adminAlert", "ok", t("backfillDone", fmtNum(amount), type.value, monthLabel(state.month)));
+  } catch (err) {
+    alertBox("adminAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+function renderAdmin() {
+  const list = visibleEmployees();
+  setText("countAll", fmtNum(state.adminEmployees.length));
+  setText("countRenew", fmtNum(state.adminEmployees.filter(renewSoon).length));
+  setText("adminCount", t("results", state.adminEmployees.length));
+  $("chipAll").setAttribute("aria-pressed", String(state.filter === "all"));
+  $("chipRenew").setAttribute("aria-pressed", String(state.filter === "renew"));
+  $("chipSort").setAttribute("aria-pressed", String(state.sortLow));
+  const bell = $("bellDot");
+  if (bell) bell.classList.toggle("hidden", state.adminEmployees.filter(renewSoon).length === 0);
+
+  if (!state.adminEmployees.length) {
+    $("adminList").innerHTML = emptyState(t("emptySheet"), t("emptySheetHint"), '<path d="M4 6h16M4 12h16M4 18h10"/>');
+    return;
+  }
+  if (!list.length) {
+    $("adminList").innerHTML = state.filter === "renew"
+      ? emptyState(t("emptyRenew"), t("emptyRenewHint"), '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')
+      : emptyState(t("emptySearch"), t("emptySearchHint"), '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
+    return;
+  }
+  $("adminList").innerHTML = list.map(personCard).join("");
+  renderBrief();
+  renderMonth();
+  renderAdmins();
+  renderPush();
+}
+async function adminAct(act, id, extra, mode) {
+  const emp = state.adminEmployees.find((e) => String(e.id) === String(id));
+  if (!emp) return;
+  if (act === "toggle") { state.openPerson = state.openPerson === id ? null : id; renderAdmin(); return; }
+  if (act === "pass") {
+    inlineForm($("inline-" + emp.id), {
+      label: t("codeLabel", emp.name),
+      hint: t("codeHint"),
+      fields: [{ type: "text", dir: "ltr", placeholder: "••••", label: t("newPassLabel") }],
+      onOk: async (vals) => {
+        const value = vals[0];
+        if (value && value.length < 4) { alertBox("adminAlert", "error", t("errWeak")); return; }
+        try {
+          const data = await api({ action: "admin_set_password", id: emp.id, newPassword: value, adminCode: state.adminCode });
+          if (data.status !== "ok") throw Object.assign(new Error("x"), { kind: "server" });
+          await refreshAdmin();
+          alertBox("adminAlert", "ok", value ? t("okPassChanged", emp.name) : t("okPassCleared", emp.name));
+        } catch (err) { alertBox("adminAlert", "error", errorText(err)); }
+      }
+    });
+    return;
+  }
+  if (act === "unlock") {
+    const data = await api({ action: "admin_unlock", id: emp.id, adminCode: state.adminCode });
+    if (data.status !== "ok") { alertBox("adminAlert", "error", t("errServer")); return; }
+    await refreshAdmin();
+    alertBox("adminAlert", "ok", t("okUnlocked"));
+    return;
+  }
+  if (act === "days") {
+    const index = Number(extra);
+    const leave = emp.leaves[index] || {};
+    // نفس المرجع لو تكرر نفس التعديل: إعادة المحاولة بعد انقطاع لا تُطبَّق مرتين
+    const adjKey = emp.id + "|" + index + "|" + mode;
+    if (!state.pendingAdj) state.pendingAdj = {};
+    const rid = state.pendingAdj[adjKey] || (state.pendingAdj[adjKey] = reqId());
+    inlineForm($("inline-" + emp.id), {
+      label: t("daysLabel", leave.type || "", mode),
+      hint: mode === "set" ? "" : t("daysHint"),
+      fields: [{ type: "text", inputmode: "numeric", dir: "ltr", placeholder: "0", label: t("daysAdd") }],
+      onOk: async (vals) => {
+        const amount = vals[0];
+        if (!amount) return;
+        const data = await api({ action: "admin_adjust", id: emp.id, typeIndex: index, mode: mode === "set" ? "set" : (mode === "add" ? "add" : "delta"), days: mode === "cut" ? "-" + amount : amount, reqId: rid, adminCode: state.adminCode });
+        if (data && data.status === "ok" && data.duplicate) {
+          delete state.pendingAdj[adjKey];
+          await refreshAdmin();
+          alertBox("adminAlert", "warn", t("alreadyApplied"));
+          return;
+        }
+        if (data.status !== "ok") {
+          const map = { negative: t("errNegative"), bad_cell: t("errServer"), empty_type: t("errServer") };
+          alertBox("adminAlert", "error", map[data.status] || t("errServer"));
+          return;
+        }
+        delete state.pendingAdj[adjKey];
+        await refreshAdmin();
+        alertBox("adminAlert", "ok", t("okDays", leave.type || "", data.cell));
+      }
+    });
+    return;
+  }
+  if (act === "delete") {
+    if (!state.isPrimary) { alertBox("adminAlert", "error", t("errNotAllowed")); return; }
+    if (!window.confirm(t("confirmDelete", emp.name))) return;
+    if (!window.confirm(t("confirmDelete", emp.name))) return;
+    const data = await api({ action: "admin_archive", id: emp.id, adminCode: state.adminCode });
+    if (data.status === "not_allowed") { alertBox("adminAlert", "error", t("errNotAllowed")); return; }
+    if (data.status !== "ok") { alertBox("adminAlert", "error", t("errServer")); return; }
+    await refreshAdmin();
+    alertBox("adminAlert", "warn", t("okArchived", emp.name));
+    return;
+  }
+  if (act === "block") {
+    const next = !emp.blocked;
+    if (next && !window.confirm(t("confirmBlock", emp.name))) return;
+    try {
+      const data = await api({ action: "admin_block", id: emp.id, blocked: next, adminCode: state.adminCode });
+      if (data.status !== "ok") throw Object.assign(new Error("x"), { kind: "server" });
+      await refreshAdmin();
+      alertBox("adminAlert", next ? "warn" : "ok", next ? t("okBlocked", emp.name) : t("okUnblocked", emp.name));
+    } catch (err) { alertBox("adminAlert", "error", errorText(err)); }
+  }
+}
+/* --------------------------------------------------------------- لوحة اليوم والمسؤولون */
+/* نموذج داخل الصفحة بدل نافذة المتصفح: الحفظ والإلغاء في مكانهما */
+function inlineForm(host, opts) {
+  if (!host) return;
+  const fields = (opts.fields || []).map((f, i) =>
+    `<input class="inline-input" data-f="${i}" type="${f.type || "text"}" value="${esc(f.value || "")}" placeholder="${esc(f.placeholder || "")}"${f.dir ? ` dir="${f.dir}"` : ""}${f.inputmode ? ` inputmode="${f.inputmode}"` : ""} aria-label="${esc(f.label || "")}" />`).join("");
+  host.innerHTML = `<div class="inline-form">
+    ${opts.label ? `<p class="inline-label">${esc(opts.label)}</p>` : ""}
+    <div class="inline-fields">${fields}</div>
+    ${opts.hint ? `<p class="inline-hint">${esc(opts.hint)}</p>` : ""}
+    <div class="inline-actions">
+      <button class="btn btn-sm btn-primary" data-inline="ok" type="button">${esc(t("saveBtn"))}</button>
+      <button class="btn btn-sm btn-ghost" data-inline="cancel" type="button">${esc(t("cancel"))}</button>
+    </div>
+  </div>`;
+  const inputs = Array.from(host.querySelectorAll(".inline-input"));
+  const finish = (ok) => {
+    const values = inputs.map((el) => el.value.trim());
+    host.innerHTML = "";
+    if (ok) opts.onOk(values);
+  };
+  host.querySelector('[data-inline="ok"]').addEventListener("click", () => finish(true));
+  host.querySelector('[data-inline="cancel"]').addEventListener("click", () => finish(false));
+  inputs.forEach((el) => el.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  }));
+  setTimeout(() => { if (inputs[0]) inputs[0].focus(); }, 40);
+}
+
+function renderBrief() {
+  const box = $("adminBrief");
+  if (!box) return;
+  const act = state.activity || { present: [], absent: [], date: "" };
+  const fails = state.log.filter((e) => e.action === "محاولة دخول فاشلة").slice(0, 6);
+  const present = act.present || [];
+  const absent = act.absent || [];
+  const rows = present.length
+    ? present.map((p) => `<li><span class="b-who">${esc(p.name)}</span><span class="b-id num">${esc(fmtNum(p.id))}</span><span class="b-count num">×${esc(fmtNum(p.count))}</span><span class="b-times num">${esc((p.times || []).join(" · "))}</span></li>`).join("")
+    : `<li class="b-empty">${esc(t("briefNone"))}</li>`;
+  const absentRows = absent.length
+    ? absent.map((p) => `<span class="b-chip num">${esc(p.name)}</span>`).join("")
+    : `<span class="b-chip">${esc(t("briefAbsentNone"))}</span>`;
+  const failRows = fails.length
+    ? fails.map((f) => `<li><span class="b-when num">${esc(f.at)}</span><span class="b-who">${esc(f.target)}</span><span class="b-when">${esc(f.details)}</span></li>`).join("")
+    : `<li class="b-empty">${esc(t("failNone"))}</li>`;
+  const freshCount = state.freshCount || 0;
+  box.innerHTML = `<div class="card brief">
+    <div class="card-head"><h2 class="card-title">${esc(t("briefTitle"))}</h2><p class="card-note num">${esc(act.date || "")}</p></div>
+    <p class="card-note">${esc(t("briefSub"))}</p>
+    <ul class="b-list">${rows}</ul>
+    <p class="b-label">${esc(t("briefAbsent"))}</p>
+    <p class="b-chips">${absentRows}</p>
+    <p class="b-label">${esc(t("failTitle"))}</p>
+    <ul class="b-list fails">${failRows}</ul>
+    <p class="card-note feed-note" id="feedNote"></p>
+  </div>`;
+  if (freshCount) {
+    const items = box.querySelectorAll(".b-list.fails li");
+    for (let i = 0; i < Math.min(freshCount, items.length); i++) items[i].classList.add("is-new");
+    setTimeout(() => { state.freshCount = 0; }, 4000);
+  }
+  const note = $("feedNote");
+  if (note) note.textContent = t("feedLive");
+}
+
+function renderAdmins() {
+  const box = $("adminsCard");
+  if (!box) return;
+  if (!state.admins.length) { box.innerHTML = ""; return; }
+  const rows = state.admins.map((a) => `<li class="adm-row">
+      <div class="adm-who"><b>${esc(a.name)}</b>
+        ${a.primary ? `<span class="adm-chip primary">${esc(t("primaryChip"))}</span>` : ""}
+        ${a.active ? "" : `<span class="adm-chip off">${esc(t("inactiveChip"))}</span>`}
+      </div>
+      ${state.isPrimary ? `<div class="adm-actions">
+        <button class="btn btn-sm btn-ghost" data-adm="code" data-name="${esc(a.name)}">${esc(t("adminCodeBtn"))}</button>
+        ${a.primary ? "" : `<button class="btn btn-sm btn-ghost" data-adm="toggle" data-name="${esc(a.name)}" data-active="${a.active}">${esc(a.active ? t("disableAdmin") : t("enableAdmin"))}</button>`}
+        ${a.primary ? "" : `<button class="btn btn-sm btn-ghost" data-adm="remove" data-name="${esc(a.name)}">${esc(t("removeAdmin"))}</button>`}
+      </div>` : ""}
+      <div class="inline-host" id="adm-inline-${esc(a.name)}"></div>
+    </li>`).join("");
+  box.innerHTML = `<div class="card">
+    <div class="card-head"><h2 class="card-title">${esc(t("adminsTitle"))}</h2>
+      ${state.isPrimary ? `<button class="btn btn-sm btn-ghost" id="addAdminBtn" type="button">${esc(t("addAdminBtn"))}</button>` : ""}</div>
+    <p class="card-note">${esc(t("adminsNote"))}</p>
+    <div class="inline-host" id="adminAddHost"></div>
+    <ul class="adm-list">${rows}</ul>
+  </div>`;
+  const add = $("addAdminBtn");
+  if (add) add.addEventListener("click", addAdminFlow);
+  box.querySelectorAll("[data-adm]").forEach((btn) => btn.addEventListener("click", () => adminAdmAct(btn.getAttribute("data-adm"), btn.getAttribute("data-name"), btn.getAttribute("data-active") === "true")));
+}
+
+async function loadAdminSide() {
+  try {
+    const [a, act, log] = await Promise.all([
+      api({ action: "admin_admins", adminCode: state.adminCode }),
+      api({ action: "admin_activity", adminCode: state.adminCode }),
+      api({ action: "admin_log", adminCode: state.adminCode })
+    ]);
+    if (a && a.status === "ok") { state.admins = a.admins || []; state.isPrimary = !!(a.me && a.me.primary); }
+    if (act && act.status === "ok") { state.activity = act; state.activitySig = JSON.stringify(act); }
+    if (log && log.status === "ok") state.log = log.entries || [];
+  } catch (err) {}
+  renderAdmin();
+}
+
+function adminResultText(data, okText) {
+  if (data && data.status === "ok") return { kind: "ok", text: okText };
+  const map = { code_taken: "errCodeTaken", name_taken: "errNameTaken", not_allowed: "errNotAllowed", primary_locked: "errPrimaryLocked", weak_password: "errWeak", negative: "errNegative" };
+  return { kind: "error", text: t(map[data && data.status] || "errServer") };
+}
+
+async function addAdminFlow() {
+  inlineForm($("adminAddHost"), {
+    label: t("addAdminBtn"),
+    hint: t("addAdminHint"),
+    fields: [{ label: t("adminNameLabel"), placeholder: t("adminNameLabel") }, { label: t("adminCodeLabel"), placeholder: t("adminCodeLabel"), dir: "ltr" }],
+    onOk: async (vals) => {
+      const name = vals[0], code = vals[1];
+      if (!name || !code) return;
+      const data = await api({ action: "admin_add", adminCode: state.adminCode, name: name, code: code });
+      const res = adminResultText(data, t("okAdminAdded"));
+      alertBox("adminAlert", res.kind, res.text);
+      await loadAdminSide();
+    }
+  });
+}
+
+async function adminAdmAct(kind, name, active) {
+  if (kind === "code") {
+    inlineForm($("adm-inline-" + name), {
+      label: t("codeLabel", name),
+      fields: [{ type: "text", dir: "ltr", placeholder: "••••", label: t("adminCodeLabel") }],
+      onOk: async (vals) => {
+        if (!vals[0]) return;
+        const data = await api({ action: "admin_set_code", adminCode: state.adminCode, name: name, code: vals[0] });
+        const res = adminResultText(data, t("okAdminCode"));
+        alertBox("adminAlert", res.kind, res.text);
+        await loadAdminSide();
+      }
+    });
+    return;
+  } else if (kind === "toggle") {
+    const data = await api({ action: "admin_disable", adminCode: state.adminCode, name: name, disabled: active });
+    const res = adminResultText(data, active ? t("okAdminDisabled") : t("okAdminEnabled"));
+    alertBox("adminAlert", res.kind, res.text);
+  } else if (kind === "remove") {
+    if (!window.confirm(t("removeAdmin") + ": " + name + "?")) return;
+    if (!window.confirm(t("removeAdmin") + ": " + name + "?")) return;
+    const data = await api({ action: "admin_remove", adminCode: state.adminCode, name: name });
+    const res = adminResultText(data, t("okAdminRemoved"));
+    alertBox("adminAlert", res.kind, res.text);
+  }
+  await loadAdminSide();
+}
+
+async function refreshAdmin() {
+  const data = await api({ action: "admin_list", adminCode: state.adminCode });
+  state.adminEmployees = data.employees || [];
+  renderAdmin();
+  await loadAdminSide();
+}
+
+/* --------------------------------------------------------------- التنبيهات */
+function toggleBell() {
+  const due = state.adminEmployees.filter(renewSoon);
+  const box = $("adminAlert");
+  if (!due.length) { alertBox("adminAlert", "info", t("bellEmpty")); return; }
+  const lines = due.map((e) => `${e.name} — ${t("renewDue", e.renewalInDays)}`).join(" · ");
+  alertBox("adminAlert", "warn", `${t("bellTitle")}: ${lines}`);
+}
+
+
+/* --------------------------------------------------------------- تنبيهات الهاتف */
+const OS_APP_ID = "f59aa5fd-b2e0-4ccc-b761-94042d3057e9";
+state.push = { status: "idle", subId: "", busy: false, error: "" };
+
+function pushScope() { return new URL("./", location.href).pathname; }
+
+function loadOneSignal() {
+  if (window.__osLoad) return window.__osLoad;
+  window.__osLoad = new Promise((resolve, reject) => {
+    if (window.OneSignal && window.OneSignal.Notifications) { resolve(); return; }
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    const s = document.createElement("script");
+    s.src = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
+    s.defer = true;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("sdk"));
+    document.head.appendChild(s);
+  });
+  return window.__osLoad;
+}
+
+function oneSignalReady() {
+  return loadOneSignal().then(() => new Promise((resolve, reject) => {
+    window.OneSignalDeferred.push(async (OneSignal) => {
+      try {
+        if (!window.__osInit) {
+          await OneSignal.init({
+            appId: OS_APP_ID,
+            serviceWorkerPath: pushScope() + "sw.js",
+            serviceWorkerParam: { scope: pushScope() },
+            notifyButton: { enable: false },
+            welcomeNotification: { disable: true },
+            promptOptions: { slidedown: { enabled: false } }
+          });
+          window.__osInit = true;
+        }
+        resolve(OneSignal);
+      } catch (err) { reject(err); }
+    });
+  }));
+}
+
+async function savePushSub(id) {
+  const data = await api({ action: "admin_push_sub", adminCode: state.adminCode, subId: id, ua: navigator.userAgent.slice(0, 60) });
+  if (!data || data.status !== "ok") throw new Error("save");
+}
+
+async function enablePush() {
+  const p = state.push;
+  if (p.busy) return;
+  p.busy = true; p.error = ""; p.status = "working"; renderPush();
+  try {
+    const os = await oneSignalReady();
+    const granted = await os.Notifications.requestPermission();
+    if (!granted || Notification.permission !== "granted") { p.status = "blocked"; p.busy = false; renderPush(); return; }
+    const sub = os.User.PushSubscription;
+    let id = sub.id;
+    if (!id) { await sub.optIn(); await new Promise((r) => setTimeout(r, 1500)); id = sub.id; }
+    if (!id) { p.status = "error"; p.busy = false; renderPush(); return; }
+    p.subId = id;
+    await savePushSub(id);
+    p.status = "on"; p.busy = false; renderPush();
+  } catch (err) {
+    p.status = "error"; p.busy = false; renderPush();
+  }
+}
+
+async function syncPush() {
+  const p = state.push;
+  if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) { p.status = "unsupported"; renderPush(); return; }
+  if (Notification.permission !== "granted") { p.status = Notification.permission === "denied" ? "blocked" : "off"; renderPush(); return; }
+  try {
+    const os = await oneSignalReady();
+    const sub = os.User.PushSubscription;
+    let id = sub.id;
+    if (!id) { await sub.optIn(); await new Promise((r) => setTimeout(r, 1200)); id = sub.id; }
+    if (id) { p.subId = id; p.status = "on"; await savePushSub(id); }
+    else { p.status = "off"; }
+  } catch (err) { p.status = "error"; }
+  renderPush();
+}
+
+function renderPush() {
+  const box = $("pushCard");
+  if (!box) return;
+  const p = state.push;
+  let line = t("pushNote");
+  let btn = "";
+  if (p.status === "on") line = t("pushOn") + (p.subId ? ` — ${esc(p.subId.slice(0, 8))}…` : "");
+  else if (p.status === "blocked") line = t("pushBlocked");
+  else if (p.status === "unsupported") line = t("pushUnsupported");
+  else if (p.status === "error") line = t("pushErr");
+  else if (p.status === "working") line = t("pushBusy");
+  if (p.status !== "on" && p.status !== "unsupported") {
+    const label = p.status === "working" ? t("pushBusy") : (p.status === "blocked" || p.status === "error" ? t("pushRetry") : t("pushEnable"));
+    btn = `<button class="btn btn-sm" id="pushBtn" type="button" ${p.busy ? "disabled" : ""}>${esc(label)}</button>`;
+  }
+  box.innerHTML = `<div class="card">
+    <div class="card-head"><h2 class="card-title">${esc(t("pushTitle"))}</h2>${btn}</div>
+    <p class="card-note">${line}</p>
+  </div>`;
+  const b = $("pushBtn");
+  if (b) b.addEventListener("click", enablePush);
+}
+
+/* --------------------------------------------------------------- التحديث الحيّ للوحة */
+const FEED_MS = 60000;
+let feedTimer = null;
+function startFeed() {
+  stopFeed();
+  if (!state.adminCode) return;
+  feedTimer = setInterval(feedTick, FEED_MS);
+}
+function stopFeed() {
+  if (feedTimer) { clearInterval(feedTimer); feedTimer = null; }
+}
+async function feedTick() {
+  if (!state.adminCode || document.hidden) return;
+  try {
+    // سؤال واحد رخيص أولاً: هل في تغيير من آخر مرة؟ لا نقرأ الجداول إلا لو في تغيير
+    const ping = await api({ action: "admin_ping", adminCode: state.adminCode, rev: state.rev || "" });
+    if (!ping || ping.status !== "ok") return;
+    if (!ping.changed) return;
+    state.rev = ping.rev;
+    const [act, log] = await Promise.all([
+      api({ action: "admin_activity", adminCode: state.adminCode }),
+      api({ action: "admin_log", adminCode: state.adminCode })
+    ]);
+    let changed = false;
+    if (act && act.status === "ok") {
+      const sig = JSON.stringify(act);
+      if (sig !== state.activitySig) { state.activitySig = sig; state.activity = act; changed = true; }
+    }
+    if (log && log.status === "ok") {
+      const incoming = log.entries || [];
+      const known = new Set(state.log.map((e) => e.at + "|" + e.who + "|" + e.action + "|" + e.target));
+      const fresh = incoming.filter((e) => !known.has(e.at + "|" + e.who + "|" + e.action + "|" + e.target));
+      state.log = incoming;
+      if (fresh.length) { state.freshCount = fresh.length; changed = true; }
+    }
+    if (!changed) return;
+    renderAdmin();
+    audio.play();
+  } catch (err) {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopFeed();
+  else if (state.adminCode && !$("viewAdmin").classList.contains("hidden")) { startFeed(); feedTick(); }
+});
+
+/* --------------------------------------------------------------- التشغيل */
+function bind() {
+  $("loginForm").addEventListener("submit", doLogin);
+  $("setupForm").addEventListener("submit", doSetup);
+  $("setupCancel").addEventListener("click", () => { state.pendingId = null; showView("viewLogin"); });
+  $("toAdmin").addEventListener("click", () => { alertBox("adminLoginAlert", null); showView("viewAdminLogin"); });
+  $("adminBack").addEventListener("click", () => showView("viewLogin"));
+  $("adminLoginForm").addEventListener("submit", doAdminLogin);
+  $("btnTheme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
+  $("btnLang").addEventListener("click", () => { state.lang = state.lang === "ar" ? "en" : "ar"; applyLang(); });
+  $("btnLogout").addEventListener("click", () => {
+    state.employee = null; state.adminEmployees = []; state.openPerson = null; state.adminCode = ""; state.push = { status: "idle", subId: "", busy: false, error: "" };
+    state.changes = null; state.noticeDismissed = false; alertBox("changeNotice", null); $("changeNotice").innerHTML = "";
+    stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
+    $("lockupTitle").textContent = t("appName"); $("lockupMeta").innerHTML = "";
+    alertBox("employeeAlert", null); alertBox("adminAlert", null);
+    showView("viewLogin");
+  });
+  $("btnBell").addEventListener("click", toggleBell);
+  $("adminSearch").addEventListener("input", (e) => { state.query = e.target.value; renderAdmin(); });
+  $("chipAll").addEventListener("click", () => { state.filter = "all"; renderAdmin(); });
+  $("chipRenew").addEventListener("click", () => { state.filter = "renew"; renderAdmin(); });
+  $("chipSort").addEventListener("click", () => { state.sortLow = !state.sortLow; renderAdmin(); });
+  $("adminList").addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]");
+    if (el) adminAct(el.getAttribute("data-act"), el.getAttribute("data-id"), el.getAttribute("data-i"), el.getAttribute("data-mode"));
+  });
+}
+function installPrompt() {
+  let deferred = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); deferred = e; $("installBar").classList.remove("hidden"); document.body.classList.add("has-install");
+  });
+  $("installBtn").addEventListener("click", async () => {
+    if (!deferred) return;
+    $("installBar").classList.add("hidden");
+    document.body.classList.remove("has-install");
+    deferred.prompt(); await deferred.userChoice; deferred = null;
+  });
+  $("installClose").addEventListener("click", () => { $("installBar").classList.add("hidden"); document.body.classList.remove("has-install"); });
+  if (window.matchMedia("(display-mode: standalone)").matches) $("installBar").classList.add("hidden");
+}
+applyTheme();
+applyLang();
+bind();
+installPrompt();
+if ("serviceWorker" in navigator && !location.pathname.includes("/preview/")) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
