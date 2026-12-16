@@ -157,9 +157,11 @@ const I18N = {
     stmtPrinted: "طُبع في",
     renewNoticeTitle: "تجديد العقد",
     renewNoticeHi: "مبروك يا",
-    renewNoticeAdded: "تم إضافة رصيد",
+    renewNoticeAdded: "تم إضافة",
     renewNoticeDate: "بتاريخ",
-    renewNoticeBalance: "ورصيدك الحالي",
+    renewNoticeBalance: "رصيدك الحالي",
+    renewNoticeCarried: (n) => `تم ترحيل ${n} يوم رصيد سابق`,
+    renewNoticeCarryTotal: (n) => `مجموع الرصيد السابق أصبح: ${n} يوم`,
     renewNoticeOk: "تمام",
     loading: "جارٍ التحميل…",
     working: "جارٍ التنفيذ…",
@@ -359,9 +361,11 @@ const I18N = {
     stmtPrinted: "Printed",
     renewNoticeTitle: "Contract renewal",
     renewNoticeHi: "Congratulations",
-    renewNoticeAdded: "Balance added",
+    renewNoticeAdded: "Added",
     renewNoticeDate: "on",
-    renewNoticeBalance: "and your balance now is",
+    renewNoticeBalance: "Your balance now",
+    renewNoticeCarried: (n) => `Carried over: ${n} days of previous balance`,
+    renewNoticeCarryTotal: (n) => `Previous balance is now: ${n} days`,
     renewNoticeOk: "OK",
     loading: "Loading…",
     working: "Working…",
@@ -870,14 +874,19 @@ function showRenewNotice(note) {
   const host = $("renewNoticeCard");
   if (!host) return;
   if (!note) { host.innerHTML = ""; return; }
+  const ar = state.lang === "ar";
+  const dayWord = (v) => ar ? ((Number(v) >= 3 && Number(v) <= 10) ? "أيام" : "يوم") : (Number(v) === 1 ? "day" : "days");
+  const line = (v, typeName) => `<p class="rn-val"><b class="num">${esc(fmtNum(v))}</b> ${esc(dayWord(v))} ${esc(typeName || "")}</p>`;
+  const addList = Array.isArray(note.add) ? note.add : (note.added != null ? [{ t: "", v: note.added }] : []);
+  const remList = Array.isArray(note.rem) ? note.rem : (note.balance != null ? [{ t: "", v: note.balance }] : []);
   host.innerHTML = `<div class="renew-note">
-    <p class="rn-hi">${esc(t("renewNoticeHi"))} ${esc(note.name || "")}</p>
-    <p class="rn-title">${esc(t("renewNoticeTitle"))}</p>
-    <ul class="rn-list">
-      <li>${esc(t("renewNoticeAdded"))} <b class="num">${esc(fmtNum(note.added))}</b></li>
-      <li>${esc(t("renewNoticeDate"))} <b class="num">${esc(fmtDate(note.date))}</b></li>
-      <li>${esc(t("renewNoticeBalance"))} <b class="num">${esc(fmtNum(note.balance))}</b></li>
-    </ul>
+    <p class="rn-hi">${esc(t("renewNoticeHi"))} ${esc(note.name || "")} ${esc(t("renewNoticeTitle"))}</p>
+    <p class="rn-label">${esc(t("renewNoticeAdded"))}</p>
+    ${addList.map((x) => line(x.v, x.t)).join("")}
+    <p class="rn-label">${esc(t("renewNoticeBalance"))}</p>
+    ${remList.map((x) => line(x.v, x.t)).join("")}
+    ${note.oldCarry != null ? `<p class="rn-carry">${esc(t("renewNoticeCarried", note.oldCarry))}</p>` : ""}
+    ${note.newCarry != null ? `<p class="rn-carry rn-carry-total">${esc(t("renewNoticeCarryTotal", note.newCarry))}</p>` : ""}
     <button class="btn btn-sm" id="rnOk" type="button">${esc(t("renewNoticeOk"))}</button>
   </div>`;
   const b = $("rnOk");
@@ -1011,7 +1020,7 @@ function personCard(emp) {
           <span class="dayrow-type">${esc(l.type || "")}</span>
           <span class="dayrow-val num">${esc(l.remaining === "" ? "—" : fmtNum(l.remaining))}</span>
           <button class="btn btn-sm btn-ghost" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="add">＋</button>
-          <button class="btn btn-sm btn-ghost" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="cut">−</button>
+          <button class="btn btn-sm btn-danger" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="cut">−</button>
           <button class="btn btn-sm btn-ghost" data-act="days" data-id="${esc(emp.id)}" data-i="${i}" data-mode="set">=</button>
         </div>`).join("")}
       </div>
@@ -1513,7 +1522,6 @@ async function adminAdmAct(kind, name, active) {
     const res = adminResultText(data, active ? t("okAdminDisabled") : t("okAdminEnabled"));
     alertBox("adminAlert", res.kind, res.text);
   } else if (kind === "remove") {
-    if (!window.confirm(t("removeAdmin") + ": " + name + "?")) return;
     if (!window.confirm(t("removeAdmin") + ": " + name + "?")) return;
     const data = await api({ action: "admin_remove", adminCode: state.adminCode, name: name });
     const res = adminResultText(data, t("okAdminRemoved"));

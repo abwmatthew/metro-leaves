@@ -758,6 +758,7 @@ function autoRenewPass() {
       // حارس التكرار: لو الحركة بتاعت النهارده اتكتبت قبل كده، الصف ده اتعمل خلاص
       if (moveExists('auto:' + id + ':' + stamp + ':0')) continue;
       var carryTotal = 0;
+      var addList = [], remList = [], prevOldVal = 0;
       for (var t = 0; t < MAX_TYPES; t++) {
         var col = TYPES_START_COL - 1 + t;
         if (row[col] instanceof Date) continue;
@@ -771,6 +772,8 @@ function autoRenewPass() {
         if (carry) carryTotal += carry;
         // الخلية الجديدة: المستحق كامل، مستهلك صفر، والمتبقي = المستحق
         var cell = total + '/0/' + total;
+        addList.push({ t: cellText(book.header[col]), v: total });
+        remList.push({ t: cellText(book.header[col]), v: total });
         book.sheet.getRange(r + 1, col + 1).setValue("'" + cell);
         try {
           appendMove({ name: 'النظام' }, id, name, cellText(book.header[col]), String(carry), '0',
@@ -782,23 +785,19 @@ function autoRenewPass() {
       if (carryTotal) {
         var prevOld = Number(latinDigits(cellText(row[book.cols.previous])));
         if (isNaN(prevOld)) prevOld = 0;
+        prevOldVal = prevOld;
         book.sheet.getRange(r + 1, book.cols.previous + 1).setValue(String(prevOld + carryTotal));
       }
       book.sheet.getRange(r + 1, book.cols.renewal + 1).setValue(nextDate);
       // إشعار التجديد اللي الموظف بيشوفه أول ما يفتح التطبيق بعد التجديد.
       // بيتكتب مرة واحدة مع التجديد، وبيتمسح أول عرض ليه.
       try {
-        var nowBalance = 0;
-        for (var q = 0; q < MAX_TYPES; q++) {
-          var qc = TYPES_START_COL - 1 + q;
-          if (!carriesType(cellText(book.header[qc]))) continue;
-          var qparts = cellText(row[qc]).split('/');
-          nowBalance = Number(latinDigits(String(qparts[0] == null ? '' : qparts[0]).trim())) || 0;
-          break;
-        }
-        props().setProperty(RENEW_NOTE_KEY + id, JSON.stringify({
-          name: name, date: dateOnly(row[book.cols.renewal]), added: carryTotal, balance: nowBalance
-        }));
+        var noteObj = { name: name, date: dateOnly(row[book.cols.renewal]), add: addList, rem: remList };
+        if (carryTotal) { noteObj.oldCarry = prevOldVal; noteObj.newCarry = prevOldVal + carryTotal; }
+        // الحقول القديمة: تفضل موجودة لو نسخة قديمة من الواجهة لسه شغالة
+        noteObj.added = addList.length ? addList[0].v : 0;
+        noteObj.balance = remList.length ? remList[0].v : 0;
+        props().setProperty(RENEW_NOTE_KEY + id, JSON.stringify(noteObj));
       } catch (e) {}
       logAction({ name: 'النظام' }, 'تجديد تلقائي', name + ' (' + id + ')', 'التجديد الجديد: ' + stamp);
       renewed++;

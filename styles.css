@@ -441,7 +441,8 @@ html[data-theme="dark"] .adm-chip.primary { color: #9dc4f0; }
 .dayrow { display: flex; align-items: center; gap: var(--s-2); padding: 4px 0; }
 .dayrow-type { flex: 1; font-size: var(--fs-sm); font-weight: 600; }
 .dayrow-val { font-weight: 700; min-width: 32px; text-align: center; }
-.dayrow .btn { min-width: 44px; padding: 0 10px; font-size: var(--fs-md); }
+.dayrow .btn { min-width: 48px; min-height: 48px; padding: 0 12px; font-size: var(--fs-md); }
+.dayrow .btn-danger { font-weight: 700; }
 .btn-danger { background: var(--red-tint); color: var(--red-ink); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 
 /* ---------------------------------------------------------------- نماذج داخل الصفحة */
@@ -555,6 +556,11 @@ body.has-install main { padding-bottom: 96px; }
 .renew-note { background: linear-gradient(180deg, rgba(46, 160, 67, .16), rgba(46, 160, 67, .08)); border: 1px solid rgba(46, 160, 67, .45); border-radius: var(--r-md); padding: 16px 16px 14px; margin: 0 0 14px; text-align: center; }
 .renew-note .rn-hi { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
 .renew-note .rn-title { margin: 2px 0 10px; font-size: var(--fs-sm); opacity: .9; }
+.renew-note .rn-label { margin: 10px 0 2px; font-size: var(--fs-sm); font-weight: 700; opacity: .85; }
+.renew-note .rn-val { margin: 0; font-size: var(--fs-md); }
+.renew-note .rn-carry { margin: 8px 0 0; font-size: var(--fs-sm); }
+.renew-note .rn-carry-total { font-weight: 700; }
+.renew-note #rnOk { margin-top: 12px; }
 .renew-note .rn-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .renew-note .rn-list li { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-sm); border-bottom: 1px dashed rgba(127,127,127,.35); padding-bottom: 4px; }
 .renew-note .rn-list li:last-child { border-bottom: 0; }
