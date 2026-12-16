@@ -100,6 +100,7 @@ function doPost(e) {
       if (!who) return jsonResponse({ status: 'wrong_admin' });
       if (action === 'admin_list') return adminList();
       if (action === 'admin_set_password') return adminSetPassword(req, who);
+      if (action === 'admin_set_mobile') return adminSetMobile(req, who);
       if (action === 'admin_unlock') return adminUnlock(req, who);
       if (action === 'admin_block') return adminBlock(req, who);
       if (action === 'admin_archive') return adminArchive(req, who);
@@ -304,16 +305,45 @@ function findRow(book, key) {
   return null;
 }
 
-function firstEntryAllowed(row, req) {
+// الموبايل اللي بيكتبه الموظف بنفسه: أرقام بس، ونقبل ٠١٠... أو ٢٠١٠... أو +٢٠١٠...
+function normalizeMobile(value) {
+  var d = digitsOnly(value);
+  if (!d) return '';
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (d.indexOf('20') === 0 && d.length >= 12) d = '0' + d.slice(2);
+  if (d.length < 9 || d.length > 15) return '';
+  return d;
+}
+
+// مين صاحب الرقم ده في الشيت، غير الصف اللي بنتكلم عنه؟
+function mobileOwnerId(book, exceptIndex, mobile) {
+  var target = digitsOnly(mobile);
+  if (!target) return '';
+  for (var r = 1; r < book.values.length; r++) {
+    if (r === exceptIndex) continue;
+    var m = digitsOnly(book.values[r][book.cols.mobile]);
+    if (!m) continue;
+    if (sameNumber(m, target)) return digitsOnly(book.values[r][book.cols.id]) || 'x';
+  }
+  return '';
+}
+
+/* أول دخول: البصمة بتربط الموبايل بالحساب.
+   - البصمة بس هي اللي تعرّف صاحب الحساب (أو الموبايل لو الصف قديم وفيه موبايل من الإدارة).
+   - لو الخانة فيها موبايل أصلاً (صف قديم) لازم يكتب هو نفسه، وما بنكتبش فوقه.
+   - لو الخانة فاضية: بنسجّل الموبايل اللي كتبه، ونرفض لو مسجّل لبصمة تانية. */
+function checkFirstEntry(book, row, req) {
   var entered = digitsOnly(req.id);
   var finger = digitsOnly(row.values[row.cols.id]);
   var registered = digitsOnly(row.values[row.cols.mobile]);
-  if (!entered) return false;
-  if (!registered) return false;
-  // يقبل رقم البصمة أو رقم الموبايل المسجّل، زي ما اللافتة بتقول
-  var idOk = (entered === finger) || sameNumber(registered, entered);
-  if (!idOk) return false;
-  return sameNumber(registered, req.mobile);
+  if (!entered || !finger) return { ok: false };
+  var idOk = (entered === finger) || (registered && sameNumber(registered, entered));
+  if (!idOk) return { ok: false };
+  var typed = normalizeMobile(req.mobile);
+  if (!typed) return { ok: false, badMobile: true };
+  if (registered) return sameNumber(registered, typed) ? { ok: true, register: false } : { ok: false };
+  if (mobileOwnerId(book, row.index, typed)) return { ok: false, taken: true };
+  return { ok: true, register: true, mobile: typed };
 }
 
 // ---------------- المحاولات والقفل وسجل آخر أرقام رآها الشخص
@@ -386,17 +416,53 @@ function employeeAction(req, action) {
     if (isLocked(id)) return jsonResponse({ status: 'locked' });
     var next = String(req.newPassword == null ? '' : req.newPassword).trim();
     if (next.length < MIN_CODE_LENGTH) return jsonResponse({ status: 'weak_password' });
-    if (!firstEntryAllowed(row, req)) return jsonResponse({ status: 'wrong_password' });
-    var stored = storeCode(next);
-    book.sheet.getRange(row.index + 1, row.cols.pass + 1).setValue(stored);
-    row.values[row.cols.pass] = stored;
-    clearLock(id);
-    var freshEmp = buildEmployee(row.values, row.cols, book.header);
-    return jsonResponse({ status: 'ok', employee: freshEmp, changes: null, token: issueToken(id, freshEmp) });
+    // المحاولة الغلط في أول دخول بتتحسب زي الكود الغلط، عشان مفيش قايمة أرقام نتأكد منها
+    var check = checkFirstEntry(book, row, req);
+    if (!check.ok) {
+      var fail = registerFailure(id);
+      try { recordFailure(buildEmployee(row.values, row.cols, book.header) || { name: '' }, id, fail.attempts); } catch (err) {}
+      if (check.taken) return jsonResponse({ status: 'mobile_taken' });
+      if (check.badMobile) return jsonResponse({ status: 'bad_mobile' });
+      return jsonResponse({ status: fail.locked ? 'locked' : 'wrong_password' });
+    }
+    // القفل هنا يمنع اتنين يسجّلوا نفس البصمة في نفس اللحظة
+    var scriptLock = LockService.getScriptLock();
+    var gotLock = false;
+    try { gotLock = scriptLock.tryLock(15000); } catch (err) { gotLock = false; }
+    if (!gotLock) return jsonResponse({ status: 'busy' });
+    try {
+      book = readSheet();
+      row = findRow(book, req.id);
+      if (!row) return jsonResponse({ status: 'wrong_password' });
+      id = digitsOnly(row.values[row.cols.id]);
+      if (cellText(row.values[row.cols.pass])) return jsonResponse({ status: 'already_set' });
+      if (isBlocked(row.values[row.cols.blocked])) return jsonResponse({ status: 'blocked' });
+      if (isLocked(id)) return jsonResponse({ status: 'locked' });
+      var again = checkFirstEntry(book, row, req);
+      if (!again.ok) return jsonResponse({ status: again.taken ? 'mobile_taken' : 'wrong_password' });
+      if (again.register) {
+        // الشرطة العليا تخلي الخانة نص، وإلا Sheets يبلع الصفر اللي في أول الرقم
+        book.sheet.getRange(row.index + 1, row.cols.mobile + 1).setValue("'" + again.mobile);
+        row.values[row.cols.mobile] = again.mobile;
+      }
+      var stored = storeCode(next);
+      book.sheet.getRange(row.index + 1, row.cols.pass + 1).setValue(stored);
+      row.values[row.cols.pass] = stored;
+      clearLock(id);
+      var freshEmp = buildEmployee(row.values, row.cols, book.header);
+      return jsonResponse({ status: 'ok', employee: freshEmp, changes: null, token: issueToken(id, freshEmp) });
+    } finally {
+      try { scriptLock.releaseLock(); } catch (err) {}
+    }
   }
 
   if (!saved) {
-    if (!firstEntryAllowed(row, req)) return jsonResponse({ status: 'wrong_password' });
+    // مفيش كود لسه: البصمة كفاية نوصل لخطوة إنشاء الرقم السري، والموبايل بيتسجل هناك
+    var enteredId = digitsOnly(req.id);
+    var finger = digitsOnly(row.values[row.cols.id]);
+    var registeredMobile = digitsOnly(row.values[row.cols.mobile]);
+    var idOk = (enteredId === finger) || (registeredMobile && sameNumber(registeredMobile, enteredId));
+    if (!idOk) return jsonResponse({ status: 'wrong_password' });
     return jsonResponse({ status: 'setup_required', name: cellText(row.values[row.cols.name]) });
   }
 
@@ -547,6 +613,12 @@ function empPushSend(id, heading, message) {
   } catch (err) {
     return false;
   }
+}
+
+// تنبيه رصيد: واحد لكل تغيير، لصاحب الرصيد بس، ومن غير أي أرقام على شاشة القفل.
+// التفاصيل جوه التطبيق. مافيش اشتراك = يتخطى بصمت.
+function notifyBalanceChanged(id) {
+  try { return empPushSend(digitsOnly(id), 'تم تحديث رصيد إجازاتك', 'افتح التطبيق لمعرفة التفاصيل.'); } catch (e) { return false; }
 }
 
 // تنبيه الأسبوع اللي قبل التجديد. بيتشغّل مرة كل يوم من مؤقّت، مش من فتح التطبيق.
@@ -897,20 +969,11 @@ function autoRenewPass() {
         noteObj.balance = remList.length ? remList[0].v : 0;
         props().setProperty(RENEW_NOTE_KEY + id, JSON.stringify(noteObj));
       } catch (e) {}
-      // تهنئة التجديد على الموبايل، لو الموظف فعّل التنبيهات. مافيش اشتراك = يتخطى بصمت.
+      // تنبيه واحد على الموبايل: التجديد كله بيتحسب تغيير واحد، مش تغيير لكل نوع.
+      // من غير أرقام: الأرقام جوه التطبيق بس.
       try {
-        var noteForPush = props().getProperty(RENEW_NOTE_KEY + id);
-        var np = noteForPush ? JSON.parse(noteForPush) : null;
-        if (np) {
-          var pushLines = [];
-          if (np.kind === 'greet') {
-            for (var q2 = 0; q2 < (np.rem || []).length; q2++) pushLines.push(np.rem[q2].v + ' يوم ' + np.rem[q2].t);
-            empPushSend(id, 'كل سنة وانت طيب يا ' + name, 'مبروك، الرصيد الجديد نزل — رصيدك الحالي: ' + pushLines.join('، ') + (np.newCarry != null ? (' — الرصيد السابق أصبح: ' + np.newCarry + ' يوم') : ''));
-          } else {
-            for (var q1 = 0; q1 < (np.add || []).length; q1++) pushLines.push(np.add[q1].v + ' يوم ' + np.add[q1].t);
-            empPushSend(id, 'مبروك يا ' + name + ' تجديد العقد', 'تم إضافة ' + pushLines.join(' و ') + (np.newCarry != null ? (' — رصيدك السابق أصبح ' + np.newCarry + ' يوم') : ''));
-          }
-        }
+        var greeting = isPermanentContract(emp) ? ('كل سنة وانت طيب يا ' + name) : ('مبروك يا ' + name + ' تجديد العقد');
+        empPushSend(id, greeting, 'افتح التطبيق لمعرفة رصيدك الجديد.');
       } catch (e) {}
       logAction({ name: 'النظام' }, 'تجديد تلقائي', name + ' (' + id + ')', 'التجديد الجديد: ' + stamp);
       renewed++;
@@ -1334,6 +1397,8 @@ function adminAdjust(req, who) {
       ref, monthKey(new Date()));
   } catch (err) {}
   logAction(who, req.mode === 'set' ? 'ضبط الرصيد' : 'إضافة أيام', cellText(row.values[row.cols.name]) + ' (' + digitsOnly(row.values[row.cols.id]) + ')', cellText(book.header[col]) + ': ' + raw + ' ← ' + cell);
+  // تغيير واحد = تنبيه واحد. إعادة المحاولة بنفس reqId بتخرج من فوق قبل الكتابة، فمافيش تنبيه تاني.
+  notifyBalanceChanged(row.values[row.cols.id]);
   return jsonResponse({ status: 'ok', cell: cell, before: raw });
   } finally {
     try { lock.releaseLock(); } catch (e) {}
@@ -1351,6 +1416,23 @@ function adminList() {
     }
   }
   return jsonResponse({ status: 'ok', employees: out, autoRenew: autoRenewInfo() });
+}
+
+/* تصحيح موبايل موظف بعد ما اتسجّل غلط في أول دخول. نفس حرص تصفير الكود: بيكتب في الشيت وبيتسجل في السجل. */
+function adminSetMobile(req, who) {
+  var book = readSheet();
+  var row = findRow(book, req.id);
+  if (!row) return jsonResponse({ status: 'not_found' });
+  var raw = String(req.newMobile == null ? '' : req.newMobile);
+  var next = normalizeMobile(raw);
+  if (digitsOnly(raw) && !next) return jsonResponse({ status: 'bad_mobile' });
+  if (next) {
+    var owner = mobileOwnerId(book, row.index, next);
+    if (owner) return jsonResponse({ status: 'mobile_taken' });
+  }
+  book.sheet.getRange(row.index + 1, row.cols.mobile + 1).setValue(next ? ("'" + next) : '');
+  logAction(who, next ? 'تصحيح موبايل' : 'مسح موبايل', cellText(row.values[row.cols.name]), next || '');
+  return jsonResponse({ status: 'ok', mobile: next });
 }
 
 function adminSetPassword(req, who) {
