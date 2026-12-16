@@ -892,6 +892,8 @@ function setFirstEntryMode(on) {
   const btn = $("loginSubmit");
   if (btn) {
     btn.textContent = t(on ? "savePassBtn" : "loginBtn");
+    // setBusy بيرجّع النص المحفوظ في dataset.label، فلازم يتحدّث هو كمان
+    btn.dataset.label = btn.textContent;
     btn.setAttribute("data-i18n", on ? "savePassBtn" : "loginBtn");
   }
   const note = $("firstEntryNote");
