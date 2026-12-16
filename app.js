@@ -1278,8 +1278,9 @@ function showAdminBioCard() {
   if (!host) return;
   host.innerHTML = "";
   if (!BIO_SUPPORTED) return;
-  if (!state.me || !state.me.name) return;
-  const mine = (state.admins || []).find((a) => a.name === state.me.name);
+  // مش محتاجين اسم المسؤول عشان نعرض العرض: السيرفر عارف مين اللي بيسأل.
+  // كان الاعتماد على state.me هو اللي بيمنع الكارت إنه يظهر لو تحميل بيانات اللوحة اتأخر.
+  const mine = state.me ? (state.admins || []).find((a) => a.name === state.me.name) : null;
   if (mine && mine.biometric) return;
   host.innerHTML = `<div class="card">
     <div class="card-head"><h2 class="card-title">${esc(t("bioOfferTitle"))}</h2></div>
@@ -1851,6 +1852,7 @@ function renderAdmin() {
   renderMonth();
   renderAdmins();
   renderPush();
+  if (typeof showAdminBioCard === "function") showAdminBioCard();
 }
 async function adminAct(act, id, extra, mode) {
   const emp = state.adminEmployees.find((e) => String(e.id) === String(id));
