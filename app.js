@@ -527,14 +527,13 @@ const errorText = (err) => {
 
 /* كود المسؤول محفوظ للجلسة فقط (sessionStorage): الريفرش أو قتل المهمة في أندرويد
    ما يخليش المستخدم يعيد كتابته، وأول ما يتقفل التاب بيروح لوحده. */
-const ADMIN_SESSION_KEY = "ml_admin_code";
 function readAdminCode() {
-  try { return sessionStorage.getItem(ADMIN_SESSION_KEY) || ""; } catch (e) { return ""; }
+  try { return sessionStorage.getItem("ml_admin_code") || ""; } catch (e) { return ""; }
 }
 function saveAdminCode(code) {
   try {
-    if (code) sessionStorage.setItem(ADMIN_SESSION_KEY, code);
-    else sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    if (code) sessionStorage.setItem("ml_admin_code", code);
+    else sessionStorage.removeItem("ml_admin_code");
   } catch (e) {}
 }
 function adminSessionExpired() {
