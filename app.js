@@ -1156,7 +1156,10 @@ function bioAvailableHere() {
 function showBioLoginButton() {
   const btn = $("bioLogin");
   if (!btn) return;
-  btn.classList.toggle("hidden", !bioAvailableHere());
+  const on = bioAvailableHere();
+  btn.classList.toggle("hidden", !on);
+  const hint = $("bioHint");
+  if (hint) hint.classList.toggle("hidden", !on);
 }
 
 async function doBioLogin() {
