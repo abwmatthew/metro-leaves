@@ -550,3 +550,11 @@ body.has-install main { padding-bottom: 96px; }
   .print-area .empty { text-align: center; color: #444; }
   .sh-foot { display: flex; justify-content: space-between; border-top: 1px solid #999; padding-top: 6px; margin-top: 16px; font-size: 9pt; color: #333; }
 }
+
+/* إشعار التجديد: بيظهر مرة واحدة أول ما الموظف يفتح بعد تجديد عقده */
+.renew-note { background: linear-gradient(180deg, rgba(46, 160, 67, .16), rgba(46, 160, 67, .08)); border: 1px solid rgba(46, 160, 67, .45); border-radius: var(--r-md); padding: 16px 16px 14px; margin: 0 0 14px; text-align: center; }
+.renew-note .rn-hi { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
+.renew-note .rn-title { margin: 2px 0 10px; font-size: var(--fs-sm); opacity: .9; }
+.renew-note .rn-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.renew-note .rn-list li { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-sm); border-bottom: 1px dashed rgba(127,127,127,.35); padding-bottom: 4px; }
+.renew-note .rn-list li:last-child { border-bottom: 0; }
