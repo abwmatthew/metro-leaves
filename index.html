@@ -141,14 +141,17 @@
       </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="adminLoginSubmit" type="submit" data-i18n="adminLoginBtn">دخول لوحة التحكم</button>
+        <button class="btn btn-ghost hidden" id="adminBioLogin" type="button" data-i18n="bioLoginBtn">الدخول ببصمة الموبايل</button>
         <button class="btn btn-ghost" id="adminBack" type="button" data-i18n="back">رجوع</button>
       </div>
+      <p class="hint hidden" id="adminBioHint" data-i18n="adminBioHint">بصمة الموبايل بتاعة المسؤول، والكود لسه شغال زي ما هو.</p>
     </form>
   </section>
 
   <!-- 5) لوحة الإدارة -->
   <section id="viewAdmin" class="hidden">
     <div id="adminAlert"></div>
+    <div id="adminBioCard"></div>
     <div id="pushCard"></div>
     <div id="adminBrief"></div>
     <div id="monthCard"></div>

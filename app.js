@@ -83,6 +83,13 @@ const I18N = {
     detailsTitle: "بيانات الحساب",
     adminLoginTitle: "دخول مسؤول النظام",
     adminPassLabel: "كود المسؤول",
+    adminBioHint: "بصمة الموبايل بتاعة المسؤول، والكود لسه شغال زي ما هو.",
+    admBioNone: "مفيش بصمة مسجلة لمسؤول على الموبايل ده. ادخل بالكود الأول، وبعدها فعّلها.",
+    admBioFailed: "بصمة الموبايل ما اتعرفتش. جرّب تاني، أو ادخل بالكود.",
+    admBioOfferBody: "هتدخل بعد كده للوحة ببصمة صباعك على الموبايل. الكود بيفضل شغال زي ما هو.",
+    admBioClearBtn: "مسح بصمة الموبايل",
+    okAdmBioCleared: (name) => `اتمسحت بصمة الموبايل بتاعة ${name}.`,
+    errAdminLocked: "اللوحة مقفولة بعد ٣ محاولات غلط. استنى ربع ساعة وجرّب تاني.",
     adminLoginBtn: "دخول لوحة التحكم",
     adminTitle: "لوحة التحكم",
     searchLabel: "بحث",
@@ -333,6 +340,13 @@ const I18N = {
     detailsTitle: "Account details",
     adminLoginTitle: "Administrator sign-in",
     adminPassLabel: "Administrator code",
+    adminBioHint: "The administrator's phone fingerprint. The code still works exactly as before.",
+    admBioNone: "No administrator fingerprint is saved on this phone. Sign in with the code first, then turn it on.",
+    admBioFailed: "That fingerprint was not recognised. Try again, or sign in with the code.",
+    admBioOfferBody: "After this you open the panel with your phone's fingerprint. The code keeps working as it does now.",
+    admBioClearBtn: "Clear the fingerprint",
+    okAdmBioCleared: (name) => `${name}'s phone fingerprint was cleared.`,
+    errAdminLocked: "The panel is locked after 3 wrong attempts. Wait fifteen minutes and try again.",
     adminLoginBtn: "Open the dashboard",
     adminTitle: "Dashboard",
     searchLabel: "Search",
@@ -620,6 +634,8 @@ const state = {
   query: "",
   firstEntry: null,
   adminCode: readAdminCode(),
+  adminToken: "",
+  me: null,
   token: "",
   openPerson: null,
   inflight: false,
@@ -669,6 +685,10 @@ function applyLang() {
 
 /* --------------------------------------------------------------- الشبكة */
 async function api(payload) {
+  // اللوحة بعد دخول بالبصمة مابقالهاش كود في الموبايل: بنبعت توكن الجلسة بدل الكود
+  if (payload && String(payload.action || "").indexOf("admin_") === 0 && state.adminToken && !payload.adminToken) {
+    payload.adminToken = state.adminToken;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -722,6 +742,7 @@ function adminSessionExpired() {
 function setText(id, value) { const el = $(id); if (el) el.textContent = value; }
 const VIEWS = ["viewLogin", "viewEmployee", "viewAdminLogin", "viewAdmin"];
 function showView(name) {
+  if (name === "viewAdminLogin" && typeof showAdminBioButton === "function") showAdminBioButton();
   VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
   $("btnLogout").classList.toggle("hidden", name === "viewLogin" || name === "viewAdminLogin");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1129,6 +1150,151 @@ function showRenewNotice(note) {
   if (b) b.addEventListener("click", () => { host.innerHTML = ""; });
 }
 
+
+
+/* --------------------------------------------------------------- بصمة الموبايل للمسؤول */
+/* الاعتماد مربوط باسم المسؤول، ومفصول تماماً عن اعتمادات الموظفين.
+   الكود وتوابعه في مكانه؛ البصمة باب تاني لنفس اللوحة، مش بديل. */
+function adminBioAvailableHere() { return BIO_SUPPORTED; }
+
+function showAdminBioButton() {
+  const btn = $("adminBioLogin");
+  if (!btn) return;
+  const on = adminBioAvailableHere();
+  btn.classList.toggle("hidden", !on);
+  const hint = $("adminBioHint");
+  if (hint) hint.classList.toggle("hidden", !on);
+}
+
+async function doAdminBioLogin() {
+  alertBox("adminLoginAlert", null);
+  if (!BIO_SUPPORTED) { alertBox("adminLoginAlert", "error", t("bioUnsupported")); return; }
+  const btn = $("adminBioLogin");
+  setBusy(btn, true);
+  try {
+    const begin = await api({ action: "admin_wa_begin" });
+    if (begin.status === "no_biometric") { alertBox("adminLoginAlert", "error", t("admBioNone")); return; }
+    if (begin.status !== "ok") { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
+    let cred;
+    try {
+      cred = await navigator.credentials.get({
+        publicKey: {
+          challenge: b64uToBuf(begin.challenge),
+          rpId: begin.rpId,
+          allowCredentials: (begin.allow || []).map((id) => ({ type: "public-key", id: b64uToBuf(id) })),
+          timeout: begin.timeout || 60000,
+          userVerification: "required"
+        }
+      });
+    } catch (e) { alertBox("adminLoginAlert", "error", t("admBioFailed")); return; }
+    if (!cred) { alertBox("adminLoginAlert", "error", t("admBioFailed")); return; }
+    const res = cred.response;
+    const done = await api({
+      action: "admin_wa_finish",
+      challenge: begin.challenge,
+      assertion: {
+        id: bufToB64u(cred.rawId || res.userHandle || new Uint8Array()),
+        clientDataJSON: bufToB64u(res.clientDataJSON),
+        authenticatorData: bufToB64u(res.authenticatorData),
+        signature: bufToB64u(res.signature)
+      }
+    });
+    if (done.status === "ok") {
+      state.adminToken = done.adminToken || "";
+      state.adminCode = "";
+      saveAdminCode("");
+      state.adminEmployees = done.employees || [];
+      state.autoRenew = done.autoRenew || null;
+      if (done.me) state.me = done.me;
+      state.isPrimary = !!(done.me && done.me.primary);
+      showView("viewAdmin");
+      renderAdmin();
+      await loadAdminSide();
+      loadMonth(state.month);
+      startFeed();
+      syncPush();
+      return;
+    }
+    if (done.status === "locked") alertBox("adminLoginAlert", "error", t("errAdminLocked"));
+    else if (done.status === "no_biometric") alertBox("adminLoginAlert", "error", t("admBioNone"));
+    else if (done.status === "expired") alertBox("adminLoginAlert", "error", t("errSlow"));
+    else alertBox("adminLoginAlert", "error", t("admBioFailed"));
+  } catch (err) {
+    alertBox("adminLoginAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+    showAdminBioButton();
+  }
+}
+
+/* العرض بعد دخول ناجح بالكود، لصاحب الحساب نفسه، ولو مفيش بصمة متسجلة */
+function showAdminBioCard() {
+  const host = $("adminBioCard");
+  if (!host) return;
+  host.innerHTML = "";
+  if (!BIO_SUPPORTED) return;
+  if (!state.me || !state.me.name) return;
+  const mine = (state.admins || []).find((a) => a.name === state.me.name);
+  if (mine && mine.biometric) return;
+  host.innerHTML = `<div class="card">
+    <div class="card-head"><h2 class="card-title">${esc(t("bioOfferTitle"))}</h2></div>
+    <p class="card-note">${esc(t("admBioOfferBody"))}</p>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="admBioEnroll">${esc(t("bioEnrollBtn"))}</button>
+      <button class="btn btn-ghost" id="admBioLater">${esc(t("bioLaterBtn"))}</button>
+    </div>
+  </div>`;
+  $("admBioEnroll").addEventListener("click", doAdminBioEnroll);
+  $("admBioLater").addEventListener("click", () => { host.innerHTML = ""; });
+}
+
+async function doAdminBioEnroll() {
+  const btn = $("admBioEnroll");
+  setBusy(btn, true);
+  try {
+    const begin = await api({ action: "admin_wa_register_begin" });
+    if (begin.status !== "ok") { alertBox("adminAlert", "error", t("bioEnrollFailed")); return; }
+    let cred;
+    try {
+      cred = await navigator.credentials.create({
+        publicKey: {
+          challenge: b64uToBuf(begin.challenge),
+          rp: begin.rp,
+          user: { id: b64uToBuf(begin.user.id), name: begin.user.name, displayName: begin.user.displayName },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          timeout: begin.timeout || 60000,
+          attestation: "none",
+          authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }
+        }
+      });
+    } catch (e) { alertBox("adminAlert", "error", t("bioCancelled")); return; }
+    if (!cred) { alertBox("adminAlert", "error", t("bioCancelled")); return; }
+    const res = cred.response;
+    const done = await api({
+      action: "admin_wa_register_finish",
+      challenge: begin.challenge,
+      credential: { clientDataJSON: bufToB64u(res.clientDataJSON), attestationObject: bufToB64u(res.attestationObject) }
+    });
+    if (done.status === "ok") {
+      $("adminBioCard").innerHTML = "";
+      alertBox("adminAlert", "ok", t("bioDone"));
+      await loadAdminSide();
+      return;
+    }
+    alertBox("adminAlert", "error", t("bioEnrollFailed"));
+  } catch (err) {
+    alertBox("adminAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
+async function clearAdminBio(name) {
+  const data = await api({ action: "admin_wa_clear", name: name });
+  if (data.status !== "ok") { alertBox("adminAlert", "error", t("errServer")); return; }
+  await loadAdminSide();
+  alertBox("adminAlert", "ok", t("okAdmBioCleared", name));
+}
 
 /* --------------------------------------------------------------- بصمة الموبايل */
 /* بصمة الموبايل غير رقم البصمة: رقم البصمة هو رقمه في الشيت،
@@ -1884,6 +2050,7 @@ function renderAdmins() {
         ${a.primary ? `<span class="adm-chip primary">${esc(t("primaryChip"))}</span>` : ""}
         ${a.active ? "" : `<span class="adm-chip off">${esc(t("inactiveChip"))}</span>`}
       </div>
+      ${(state.isPrimary || (state.me && state.me.name === a.name)) && a.biometric ? `<div class="adm-actions"><button class="btn btn-sm btn-ghost" data-adm="bio" data-name="${esc(a.name)}">${esc(t("admBioClearBtn"))}</button></div>` : ""}
       ${state.isPrimary ? `<div class="adm-actions">
         <button class="btn btn-sm btn-ghost" data-adm="code" data-name="${esc(a.name)}">${esc(t("adminCodeBtn"))}</button>
         ${a.primary ? "" : `<button class="btn btn-sm btn-ghost" data-adm="toggle" data-name="${esc(a.name)}" data-active="${a.active}">${esc(a.active ? t("disableAdmin") : t("enableAdmin"))}</button>`}
@@ -1910,7 +2077,12 @@ async function loadAdminSide() {
       api({ action: "admin_activity", adminCode: state.adminCode }),
       api({ action: "admin_log", adminCode: state.adminCode })
     ]);
-    if (a && a.status === "ok") { state.admins = a.admins || []; state.isPrimary = !!(a.me && a.me.primary); }
+    if (a && a.status === "ok") {
+      state.admins = a.admins || [];
+      state.isPrimary = !!(a.me && a.me.primary);
+      state.me = a.me || null;
+      showAdminBioCard();
+    }
     if (act && act.status === "ok") { state.activity = act; state.activitySig = JSON.stringify(act); }
     if (log && log.status === "ok") state.log = log.entries || [];
   } catch (err) {}
@@ -1940,6 +2112,7 @@ async function addAdminFlow() {
 }
 
 async function adminAdmAct(kind, name, active) {
+  if (kind === "bio") { await clearAdminBio(name); return; }
   if (kind === "code") {
     inlineForm($("adm-inline-" + name), {
       label: t("codeLabel", name),
@@ -2166,12 +2339,13 @@ function bind() {
   $("toAdmin").addEventListener("click", () => { alertBox("adminLoginAlert", null); showView("viewAdminLogin"); });
   $("adminBack").addEventListener("click", () => showView("viewLogin"));
   $("adminLoginForm").addEventListener("submit", doAdminLogin);
+  if ($("adminBioLogin")) $("adminBioLogin").addEventListener("click", doAdminBioLogin);
   $("btnTheme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
   $("btnLang").addEventListener("click", () => { state.lang = state.lang === "ar" ? "en" : "ar"; applyLang(); });
   $("btnLogout").addEventListener("click", () => {
     state.employee = null; state.adminEmployees = []; state.openPerson = null; state.adminCode = ""; state.push = { status: "idle", subId: "", busy: false, error: "" };
     state.changes = null; state.noticeDismissed = false; alertBox("changeNotice", null); $("changeNotice").innerHTML = "";
-    saveAdminCode(""); stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
+    saveAdminCode(""); state.adminToken = ""; state.me = null; stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
     $("lockupTitle").textContent = t("appName"); $("lockupMeta").innerHTML = "";
     alertBox("employeeAlert", null); alertBox("adminAlert", null);
     showView("viewLogin");

@@ -90,6 +90,8 @@ function doPost(e) {
       try { logAction({ name: who2.emp.name }, 'تفعيل تنبيهات الموظف', who2.emp.name + ' (' + who2.emp.id + ')', sub2.slice(0, 8) + '…'); } catch (err) {}
       return jsonResponse({ status: 'ok' });
     }
+    if (action === 'admin_wa_begin') return adminWaBegin(req);
+    if (action === 'admin_wa_finish') return adminWaFinish(req);
     if (action === 'wa_begin') return waBegin(req);
     if (action === 'wa_finish') return waFinish(req);
     if (action === 'wa_register_begin') return waRegisterBegin(req);
@@ -100,12 +102,15 @@ function doPost(e) {
       return jsonResponse({ status: 'ok', employee: hit.emp, changes: null, resumed: true });
     }
     if (action.indexOf('admin_') === 0) {
-      var who = adminAuth(req.adminCode);
+      var who = adminAuth(req.adminCode, req.adminToken);
       if (!who) return jsonResponse({ status: 'wrong_admin' });
       if (action === 'admin_list') return adminList();
       if (action === 'admin_set_password') return adminSetPassword(req, who);
       if (action === 'admin_set_mobile') return adminSetMobile(req, who);
       if (action === 'admin_clear_biometric') return adminClearBiometric(req, who);
+      if (action === 'admin_wa_register_begin') return adminWaRegisterBegin(req, who);
+      if (action === 'admin_wa_register_finish') return adminWaRegisterFinish(req, who);
+      if (action === 'admin_wa_clear') return adminWaClear(req, who);
       if (action === 'admin_unlock') return adminUnlock(req, who);
       if (action === 'admin_block') return adminBlock(req, who);
       if (action === 'admin_archive') return adminArchive(req, who);
@@ -1170,7 +1175,10 @@ function registerAdminFailure() {
   return n;
 }
 
-function adminAuth(code) {
+function adminAuth(code, token) {
+  // توكن جلسة (من دخول بالبصمة) أو الكود نفسه: الاتنين بيمشّوا بنفس التحقق بعد كده
+  var byToken = resumeAdminToken(token);
+  if (byToken) return { name: byToken.name, primary: byToken.primary, viaToken: true };
   var raw = String(code == null ? '' : code).trim();
   if (!raw) return null;
   if (adminLocked()) return null;
@@ -1260,7 +1268,8 @@ function adminAdmins(who) {
       name: cellText(values[r][0]),
       active: isActive(values[r][2]),
       primary: isActive(values[r][3]),
-      added: cellText(values[r][4])
+      added: cellText(values[r][4]),
+      biometric: !!admWaGet(cellText(values[r][0]))
     });
   }
   return jsonResponse({ status: 'ok', admins: out, me: { name: who.name, primary: who.primary } });
@@ -1310,6 +1319,7 @@ function adminDisable(req, who) {
     if (isActive(values[r][3])) return jsonResponse({ status: 'primary_locked' });
     var next = req.disabled === true;
     sheet.getRange(r + 1, 3).setValue(!next);
+    if (next) admWaClear(name);
     logAction(who, next ? 'إيقاف مسؤول' : 'تفعيل مسؤول', name, '');
     return jsonResponse({ status: 'ok' });
   }
@@ -1325,6 +1335,7 @@ function adminRemove(req, who) {
     if (cellText(values[r][0]) !== name) continue;
     if (isActive(values[r][3])) return jsonResponse({ status: 'primary_locked' });
     sheet.deleteRow(r + 1);
+    admWaClear(name);
     logAction(who, 'حذف مسؤول', name, '');
     return jsonResponse({ status: 'ok' });
   }
@@ -1683,45 +1694,46 @@ function waRegisterBegin(req) {
   });
 }
 
-function waRegisterFinish(req) {
-  var who = resumeByToken(req.token);
-  if (!who) return jsonResponse({ status: 'expired' });
-  var pending = waTakeChallenge(req.challenge);
-  if (!pending || pending.kind !== 'create' || pending.id !== digitsOnly(who.emp.id)) return jsonResponse({ status: 'expired' });
-  var cred = req.credential || {};
+function parseAttestation(credential) {
+  var cred = credential || {};
   var clientData = String(cred.clientDataJSON || '');
   var cd = waOriginOk(clientData);
-  if (!cd.ok) return jsonResponse({ status: 'bad_origin' });
+  if (!cd.ok) return { ok: false, why: 'bad_origin' };
   var attBytes = b64uToBytes(cred.attestationObject);
   var top = cborRead(attBytes, 0, 0);
-  if (!top || !top.v || !top.v.authData) return jsonResponse({ status: 'bad_attestation' });
+  if (!top || !top.v || !top.v.authData) return { ok: false, why: 'bad_attestation' };
   var authData = top.v.authData.v;
-  if (!authData || !authData.length) return jsonResponse({ status: 'bad_attestation' });
+  if (!authData || !authData.length) return { ok: false, why: 'bad_attestation' };
   var rpHash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, WA_RP_ID);
-  for (var i = 0; i < 32; i++) if (((rpHash[i] + 256) % 256) !== authData[i]) return jsonResponse({ status: 'bad_rp' });
+  for (var i = 0; i < 32; i++) if (((rpHash[i] + 256) % 256) !== authData[i]) return { ok: false, why: 'bad_rp' };
   var flags = authData[32];
-  if (!(flags & 1)) return jsonResponse({ status: 'bad_flags' });
-  if (!(flags & 0x40)) return jsonResponse({ status: 'no_attested_credential' });
+  if (!(flags & 1)) return { ok: false, why: 'bad_flags' };
+  if (!(flags & 0x40)) return { ok: false, why: 'no_attested_credential' };
   var p = 37 + 16;
   var credIdLen = (authData[p] << 8) | authData[p + 1];
   p += 2;
   var credId = authData.slice(p, p + credIdLen);
   p += credIdLen;
   var cose = cborRead(authData, p, 0);
-  if (!cose || !cose.v) return jsonResponse({ status: 'bad_key' });
+  if (!cose || !cose.v) return { ok: false, why: 'bad_key' };
   var key = cose.v;
   var kty = key['1'] ? key['1'].v : null;
   var crv = key['3'] ? key['3'].v : null;
   var x = key['-2'] ? key['-2'].v : null;
   var y = key['-3'] ? key['-3'].v : null;
-  if (kty !== 2 || crv !== 1 || !x || !y || x.length !== 32 || y.length !== 32) return jsonResponse({ status: 'bad_key' });
+  if (kty !== 2 || crv !== 1 || !x || !y || x.length !== 32 || y.length !== 32) return { ok: false, why: 'bad_key' };
   var pub = [4].concat(x).concat(y);
-  waSave(digitsOnly(who.emp.id), {
-    credId: bytesToB64u(credId),
-    pubKey: bytesToHex(pub),
-    count: 0,
-    added: new Date().toISOString()
-  });
+  return { ok: true, credId: bytesToB64u(credId), pubKey: bytesToHex(pub) };
+}
+
+function waRegisterFinish(req) {
+  var who = resumeByToken(req.token);
+  if (!who) return jsonResponse({ status: 'expired' });
+  var pending = waTakeChallenge(req.challenge);
+  if (!pending || pending.kind !== 'create' || pending.id !== digitsOnly(who.emp.id)) return jsonResponse({ status: 'expired' });
+  var parsed = parseAttestation(req.credential || {});
+  if (!parsed.ok) return jsonResponse({ status: parsed.why });
+  waSave(digitsOnly(who.emp.id), { credId: parsed.credId, pubKey: parsed.pubKey, count: 0, added: new Date().toISOString() });
   try { logAction({ name: who.emp.name }, 'تفعيل بصمة الموبايل', who.emp.name + ' (' + digitsOnly(who.emp.id) + ')', ''); } catch (e) {}
   return jsonResponse({ status: 'ok' });
 }
@@ -1736,6 +1748,150 @@ function adminClearBiometric(req, who) {
   var had = waHas(id);
   waClear(id);
   logAction(who, 'مسح بصمة الموبايل', cellText(row.values[row.cols.name]) + ' (' + id + ')', had ? 'كانت مفعّلة' : 'ماكانتش مفعّلة');
+  return jsonResponse({ status: 'ok', had: had });
+}
+
+// ================= بصمة الموبايل للمسؤول =================
+// الاعتماد مربوط باسم المسؤول (الاسم في ورقة Admins)، مش برقم بصمة موظف.
+// الاعتمادات منفصلة تماماً: مفيش اعتماد مسؤول يفتح حساب موظف ولا العكس.
+var ADM_WA_PREFIX = 'admwa:';
+var ADM_TOKEN_PREFIX = 'admt:';
+var ADM_TOKEN_HOURS = 6;
+
+function admWaGet(name) {
+  try {
+    var raw = props().getProperty(ADM_WA_PREFIX + String(name || '').trim());
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function admWaSave(name, obj) { props().setProperty(ADM_WA_PREFIX + String(name || '').trim(), JSON.stringify(obj)); }
+function admWaClear(name) {
+  try { props().deleteProperty(ADM_WA_PREFIX + String(name || '').trim()); return true; } catch (e) { return false; }
+}
+
+function adminsRows() {
+  var sheet = adminsSheet();
+  var values = sheet.getDataRange().getValues();
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    out.push({ rowIndex: r, name: cellText(values[r][0]), active: isActive(values[r][2]), primary: isActive(values[r][3]) });
+  }
+  return out;
+}
+
+function adminsByCredId(credId) {
+  var all = adminsRows();
+  for (var i = 0; i < all.length; i++) {
+    if (!all[i].active) continue;
+    var cred = admWaGet(all[i].name);
+    if (cred && cred.credId === credId) return { admin: all[i], cred: cred };
+  }
+  return null;
+}
+
+function issueAdminToken(admin) {
+  var token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+  try {
+    CacheService.getScriptCache().put(ADM_TOKEN_PREFIX + token, JSON.stringify({ name: admin.name, primary: admin.primary }), ADM_TOKEN_HOURS * 3600);
+  } catch (e) {}
+  return token;
+}
+
+function resumeAdminToken(token) {
+  if (!token) return null;
+  try {
+    var raw = CacheService.getScriptCache().get(ADM_TOKEN_PREFIX + String(token));
+    if (!raw) return null;
+    var hit = JSON.parse(raw);
+    // لو اتقفل أو اتشال بعد كده، التوكن ما ينفعش
+    var all = adminsRows();
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].name === hit.name && all[i].active) return { name: all[i].name, primary: all[i].primary };
+    }
+    return null;
+  } catch (e) { return null; }
+}
+
+// الخطوة الأولى: تحدي لكل اعتمادات المسؤولين المفعّلين. مافيش اعتماد = مافيش قايمة.
+function adminWaBegin(req) {
+  var all = adminsRows();
+  var allow = [];
+  for (var i = 0; i < all.length; i++) {
+    if (!all[i].active) continue;
+    var cred = admWaGet(all[i].name);
+    if (cred) allow.push(cred.credId);
+  }
+  if (!allow.length) return jsonResponse({ status: 'no_biometric' });
+  return jsonResponse({
+    status: 'ok',
+    challenge: waStoreChallenge('admin', 'adminget'),
+    rpId: WA_RP_ID,
+    allow: allow,
+    timeout: 60000
+  });
+}
+
+function adminWaFinish(req) {
+  var pending = waTakeChallenge(req.challenge);
+  if (!pending || pending.kind !== 'adminget') return jsonResponse({ status: 'expired' });
+  var credId = String((req.assertion && req.assertion.id) || '');
+  var hit = adminsByCredId(credId);
+  if (!hit) return jsonResponse({ status: 'no_biometric' });
+  var check = waVerifyAssertion(hit.cred, req.assertion || {});
+  if (!check.ok) {
+    registerAdminFailure();
+    return jsonResponse({ status: adminLocked() ? 'locked' : 'biometric_failed', why: check.why });
+  }
+  hit.cred.count = check.counter;
+  admWaSave(hit.admin.name, hit.cred);
+  clearAdminFailures();
+  var token = issueAdminToken(hit.admin);
+  var list = JSON.parse(adminList().getContent());
+  return jsonResponse({
+    status: 'ok',
+    adminToken: token,
+    me: { name: hit.admin.name, primary: hit.admin.primary },
+    employees: list.employees,
+    autoRenew: list.autoRenew
+  });
+}
+
+function adminWaRegisterBegin(req, who) {
+  if (!who) return jsonResponse({ status: 'wrong_admin' });
+  return jsonResponse({
+    status: 'ok',
+    challenge: waStoreChallenge('admin', 'admincreate'),
+    rp: { id: WA_RP_ID, name: 'رصيد الإجازات — لوحة التحكم' },
+    user: {
+      id: bytesToB64u(('admin-' + who.name).split('').map(function (c) { return c.charCodeAt(0); })),
+      name: who.name,
+      displayName: who.name
+    },
+    timeout: 60000
+  });
+}
+
+function adminWaRegisterFinish(req, who) {
+  if (!who) return jsonResponse({ status: 'wrong_admin' });
+  var pending = waTakeChallenge(req.challenge);
+  if (!pending || pending.kind !== 'admincreate') return jsonResponse({ status: 'expired' });
+  var parsed = parseAttestation(req.credential || {});
+  if (!parsed.ok) return jsonResponse({ status: parsed.why });
+  admWaSave(who.name, { credId: parsed.credId, pubKey: parsed.pubKey, count: 0, added: new Date().toISOString() });
+  logAction(who, 'تفعيل بصمة الموبايل للمسؤول', who.name, '');
+  return jsonResponse({ status: 'ok' });
+}
+
+/* مسح بصمة مسؤول. الأساسي يقدر يمسح أي حد، وأي مسؤول يقدر يمسح بصمته هو.
+   ده باب الخروج لو الموبايل ضاع: الكود لسه شغال، والأساسي يقدر يمسح البصمة. */
+function adminWaClear(req, who) {
+  if (!who) return jsonResponse({ status: 'wrong_admin' });
+  var name = String(req.name == null ? '' : req.name).trim() || who.name;
+  if (name !== who.name && !who.primary) return jsonResponse({ status: 'not_allowed' });
+  var had = !!admWaGet(name);
+  admWaClear(name);
+  logAction(who, 'مسح بصمة الموبايل للمسؤول', name, had ? 'كانت مفعّلة' : 'ماكانتش مفعّلة');
   return jsonResponse({ status: 'ok', had: had });
 }
 
