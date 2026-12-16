@@ -161,8 +161,12 @@ const I18N = {
     renewNoticeDate: "بتاريخ",
     renewNoticeBalance: "رصيدك الحالي",
     renewNoticeCarried: (n) => `تم ترحيل ${n} يوم رصيد سابق`,
-    renewNoticeCarryTotal: (n) => `مجموع الرصيد السابق أصبح: ${n} يوم`,
+    renewNoticeCarryTotal: (n) => `مجموع الرصيد السابق أصبح ${n} يوم`,
     renewNoticeOk: "تمام",
+    renewSoonWeek: "فاضل أسبوع على تجديد عقدك",
+    renewSoonDays: (n) => `فاضل ${n} أيام على تجديد عقدك`,
+    renewSoonTail: (d) => `يوم ${d}. متنساش تروح تجدد.`,
+    renewSoonOk: "تمام",
     loading: "جارٍ التحميل…",
     working: "جارٍ التنفيذ…",
     results: (n) => `${fmtNum(n)} ${arPlural(n, { zero: "موظف", one: "موظف", two: "موظفان", few: "موظفين", many: "موظفًا" })}`,
@@ -367,6 +371,10 @@ const I18N = {
     renewNoticeCarried: (n) => `Carried over: ${n} days of previous balance`,
     renewNoticeCarryTotal: (n) => `Previous balance is now: ${n} days`,
     renewNoticeOk: "OK",
+    renewSoonWeek: "One week left until your contract renewal",
+    renewSoonDays: (n) => `${n} days left until your contract renewal`,
+    renewSoonTail: (d) => `on ${d}. Do not forget to go and renew.`,
+    renewSoonOk: "OK",
     loading: "Loading…",
     working: "Working…",
     results: (n) => `${n} employees`,
@@ -870,6 +878,28 @@ async function doSetup(e) {
     setBusy(btn, false);
   }
 }
+function showRenewSoon(emp) {
+  const host = $("renewSoonCard");
+  if (!host) return;
+  host.innerHTML = "";
+  const d = Number(emp && emp.renewalInDays);
+  if (!isFinite(d) || d < 1 || d > 7) return;
+  const id = String(emp.id || "");
+  const key = "ml_renewsoon:" + id + ":" + new Date().toISOString().slice(0, 10);
+  let seen = "";
+  try { seen = localStorage.getItem(key) || ""; } catch (e) {}
+  if (seen) return;
+  const dayWord = d === 7 ? t("renewSoonWeek") : t("renewSoonDays", fmtNum(d));
+  const when = emp.renewalDate ? fmtDate(emp.renewalDate) : "";
+  host.innerHTML = `<div class="renew-soon">
+    <p class="rs-hi">${esc(dayWord)}</p>
+    <p class="rs-tail">${esc(t("renewSoonTail", when))}</p>
+    <button class="btn btn-sm" id="rsOk" type="button">${esc(t("renewSoonOk"))}</button>
+  </div>`;
+  const b = $("rsOk");
+  if (b) b.addEventListener("click", () => { try { localStorage.setItem(key, "1"); } catch (e) {} host.innerHTML = ""; });
+}
+
 function showRenewNotice(note) {
   const host = $("renewNoticeCard");
   if (!host) return;
@@ -885,8 +915,8 @@ function showRenewNotice(note) {
     ${addList.map((x) => line(x.v, x.t)).join("")}
     <p class="rn-label">${esc(t("renewNoticeBalance"))}</p>
     ${remList.map((x) => line(x.v, x.t)).join("")}
-    ${note.oldCarry != null ? `<p class="rn-carry">${esc(t("renewNoticeCarried", note.oldCarry))}</p>` : ""}
-    ${note.newCarry != null ? `<p class="rn-carry rn-carry-total">${esc(t("renewNoticeCarryTotal", note.newCarry))}</p>` : ""}
+    ${note.oldCarry != null ? `<p class="rn-carry">${esc(t("renewNoticeCarried", fmtNum(note.oldCarry)))}</p>` : ""}
+    ${note.newCarry != null ? `<p class="rn-carry rn-carry-total">${esc(t("renewNoticeCarryTotal", fmtNum(note.newCarry)))}</p>` : ""}
     <button class="btn btn-sm" id="rnOk" type="button">${esc(t("renewNoticeOk"))}</button>
   </div>`;
   const b = $("rnOk");
@@ -901,6 +931,7 @@ function enterEmployee(emp, message, changes) {
   renderEmployee();
   showRenewNotice(state.renewNotice);
   state.renewNotice = null;
+  showRenewSoon(emp);
   if (message) alertBox("employeeAlert", "ok", message);
   $("identifier").value = ""; $("password").value = ""; if ($("loginMobile")) $("loginMobile").value = "";
 }

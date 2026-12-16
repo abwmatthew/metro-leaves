@@ -564,3 +564,10 @@ body.has-install main { padding-bottom: 96px; }
 .renew-note .rn-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .renew-note .rn-list li { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-sm); border-bottom: 1px dashed rgba(127,127,127,.35); padding-bottom: 4px; }
 .renew-note .rn-list li:last-child { border-bottom: 0; }
+
+/* تنبيه قبل التجديد: لون تحذيري، مختلف تماماً عن بطاقة التهنئة الخضراء */
+.renew-soon { background: linear-gradient(180deg, rgba(214, 158, 46, .18), rgba(214, 158, 46, .08)); border: 1px solid rgba(214, 158, 46, .55); border-radius: var(--r-md); padding: 14px 16px 12px; margin: 0 0 14px; text-align: center; }
+.renew-soon .rs-hi { margin: 0; font-size: var(--fs-lg); font-weight: 700; color: #8a5a00; }
+html[data-theme="dark"] .renew-soon .rs-hi { color: #f0c674; }
+.renew-soon .rs-tail { margin: 6px 0 0; font-size: var(--fs-sm); }
+.renew-soon #rsOk { margin-top: 10px; }

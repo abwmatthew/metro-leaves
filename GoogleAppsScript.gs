@@ -233,6 +233,11 @@ function isBlocked(value) {
   return value === true || t === 'TRUE' || t === 'نعم' || t === '1';
 }
 
+// اسم النوع زي ما هو مكتوب عند صاحب الشغل: «اعتيادي» بياء، مش ألف مقصورة
+function displayType(name) {
+  return String(name == null ? '' : name).replace(/\u0649/g, '\u064A');
+}
+
 function buildEmployee(row, cols, header) {
   if (!row) return null;
   var id = digitsOnly(row[cols.id]);
@@ -240,7 +245,7 @@ function buildEmployee(row, cols, header) {
   var leaves = [];
   for (var i = 0; i < MAX_TYPES; i++) {
     var c = TYPES_START_COL - 1 + i;
-    var typeName = cellText(header[c]);
+    var typeName = displayType(cellText(header[c]));
     // خلية اتقرأت تاريخ (زي 21/5/16) ما تكسرش الصف: نعلّمها ونعرضها كتحتاج تصحيح
     var badCell = (row[c] instanceof Date);
     var raw = badCell ? '' : cellText(row[c]);
@@ -772,8 +777,8 @@ function autoRenewPass() {
         if (carry) carryTotal += carry;
         // الخلية الجديدة: المستحق كامل، مستهلك صفر، والمتبقي = المستحق
         var cell = total + '/0/' + total;
-        addList.push({ t: cellText(book.header[col]), v: total });
-        remList.push({ t: cellText(book.header[col]), v: total });
+        addList.push({ t: displayType(cellText(book.header[col])), v: total });
+        remList.push({ t: displayType(cellText(book.header[col])), v: total });
         book.sheet.getRange(r + 1, col + 1).setValue("'" + cell);
         try {
           appendMove({ name: 'النظام' }, id, name, cellText(book.header[col]), String(carry), '0',
