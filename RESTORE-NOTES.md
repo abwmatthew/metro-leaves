@@ -34,3 +34,12 @@ Written after the Apps Script project was accidentally deleted on 2026-12-16 and
 - `os:key` was re-entered by hand (value is in the password manager / ask the owner).
 - `os:sub` (panel push subscriptions): the admin has to tap enable once in the panel again.
 - `seen:*` snapshots: employees may see one extra "changed" flash on their next login.
+
+## 2026-12-17 — login flow change (v6)
+- First entry no longer needs a mobile in the sheet. The employee types the fingerprint, then creates a code and registers his own mobile. The app writes that mobile into column J of the Employees sheet, in the same locked step that saves the code. That column is now app-owned for anyone who registers.
+- Rows that already have a mobile (the four original employees) keep the old rule: the typed mobile must match, and the app never overwrites it.
+- A mobile already registered to another badge is refused. Wrong first-entry attempts count against the same 3-attempt / 15-minute lockout as wrong passwords.
+- Login accepts the fingerprint or the registered mobile.
+- Mobiles are written as text ("'0…") so the leading zero survives; writing them as numbers made 01000000001 into 1000000001 and broke the wa.me links.
+- New admin action `admin_set_mobile` (panel button «تصحيح التليفون» next to «تغيير الكود»): sets or clears a person's mobile, refuses a number owned by another badge, logs «تصحيح موبايل» / «مسح موبايل».
+- Balance-change push: `notifyBalanceChanged()` is called once from `adminAdjust` (one change = one push, and a retried request returns before it) and once per person from `autoRenewPass` after all leave types are written. Wording: «تم تحديث رصيد إجازاتك» / «افتح التطبيق لمعرفة التفاصيل.». The renewal push keeps its greeting and no longer lists any balance figures.
