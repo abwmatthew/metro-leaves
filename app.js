@@ -184,6 +184,8 @@ const I18N = {
     renewChipNote: (n) => `${n} قرب التجديد`,
     confirmBlock: (name) => `حظر ${name}؟ لن يستطيع الاستعلام حتى تفك الحظر.`,
     welcomePrefix: "مرحباً يا",
+    welcomeMorning: "صباح الخير يا",
+    welcomeEvening: "مساء الخير يا",
     noticeTitle: "تغيّر رصيدك من آخر زيارة",
     noticeHint: "هذه الأرقام وصلت من الإدارة بعد آخر مرة فتحت فيها التطبيق.",
     noticeClose: "إخفاء التنبيه",
@@ -403,6 +405,8 @@ const I18N = {
     renewChipNote: (n) => `${n} renewing soon`,
     confirmBlock: (name) => `Block ${name}? They will not be able to view balances until you unblock them.`,
     welcomePrefix: "Welcome,",
+    welcomeMorning: "Good morning,",
+    welcomeEvening: "Good evening,",
     noticeTitle: "Your balance changed since your last visit",
     noticeHint: "These numbers came from the administration after the last time you opened the app.",
     noticeClose: "Dismiss the notice",
@@ -739,7 +743,8 @@ function renderPersonChrome(emp) {
   const first = String(emp.name || "").trim().split(/\s+/)[0] || "";
   const welcome = $("welcomeLine");
   if (welcome) {
-    welcome.innerHTML = first ? `${esc(t("welcomePrefix"))} <b class="welcome-name">${esc(first)}</b>` : "";
+    const greet = new Date().getHours() < 12 ? t("welcomeMorning") : t("welcomeEvening");
+    welcome.innerHTML = first ? `${esc(greet)} <b class="welcome-name">${esc(first)}</b>` : "";
     welcome.classList.toggle("hidden", !first);
   }
   const role = $("lockupRole");
