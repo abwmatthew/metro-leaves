@@ -79,6 +79,15 @@ function doPost(e) {
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = String(req.action || 'login');
     maybeAutoRenew();
+    if (action === 'emp_push_sub') {
+      var who2 = resumeByToken(req.token);
+      if (!who2) return jsonResponse({ status: 'expired' });
+      var sub2 = String(req.subId == null ? '' : req.subId).trim();
+      if (sub2.length < 8) return jsonResponse({ status: 'error' });
+      empSubSet(who2.emp.id, sub2);
+      try { logAction({ name: who2.emp.name }, 'تفعيل تنبيهات الموظف', who2.emp.name + ' (' + who2.emp.id + ')', sub2.slice(0, 8) + '…'); } catch (err) {}
+      return jsonResponse({ status: 'ok' });
+    }
     if (action === 'resume') {
       var hit = resumeByToken(req.token);
       if (!hit) return jsonResponse({ status: 'expired' });
@@ -498,6 +507,68 @@ function adminPushSub(req) {
   return jsonResponse({ status: 'ok', sub: sub.slice(0, 8), count: list.length, added: added });
 }
 
+// ================= تنبيهات الموظفين =================
+// اشتراك واحد لكل موظف على جهازه، متخزّن على رقم بصمته.
+// منفصل تماماً عن اشتراكات البانل: ولا واحد بيقرأ أو بيكتب على التاني.
+var EMP_SUB_PREFIX = 'empsub:';
+
+function empSubGet(id) {
+  try { return String(props().getProperty(EMP_SUB_PREFIX + digitsOnly(id)) || '').trim(); } catch (e) { return ''; }
+}
+
+function empSubSet(id, sub) {
+  props().setProperty(EMP_SUB_PREFIX + digitsOnly(id), String(sub).trim());
+}
+
+// بيبعت لشخص واحد بس. مافيش اشتراك = يتخطى بصمت، ومفيش بث لأي حد تاني.
+function empPushSend(id, heading, message) {
+  var sub = empSubGet(id);
+  if (!sub) return false;
+  var key = props().getProperty(OS_API_KEY);
+  if (!key) return false;
+  try {
+    var res = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Key ' + key },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        app_id: OS_APP_ID,
+        include_subscription_ids: [sub],
+        target_channel: 'push',
+        headings: { en: heading, ar: heading },
+        contents: { en: message, ar: message },
+        url: OS_SITE
+      })
+    });
+    return res.getResponseCode() === 200;
+  } catch (err) {
+    return false;
+  }
+}
+
+// تنبيه الأسبوع اللي قبل التجديد. بيتشغّل مرة كل يوم من مؤقّت، مش من فتح التطبيق.
+function empRenewalReminders() {
+  var book = readSheet();
+  var sent = 0;
+  for (var r = 1; r < book.values.length; r++) {
+    var row = book.values[r];
+    var emp = buildEmployee(row, book.cols, book.header);
+    if (!emp || !emp.renewalDate) continue;
+    var left = daysUntil(row[book.cols.renewal]);
+    if (left !== 7) continue;
+    var when = formatDateShort(row[book.cols.renewal]);
+    if (empPushSend(emp.id, 'تجديد العقد', 'فاضل أسبوع على تجديد عقدك — يوم ' + when + '. متنساش تروح تجدد.')) sent++;
+  }
+  return { sent: sent };
+}
+
+function formatDateShort(value) {
+  var d = (value instanceof Date) ? value : new Date(value);
+  if (isNaN(d.getTime())) return cellText(value);
+  return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+}
+
 function adminPushTest(req) {
   var subs = pushSubList();
   var key = props().getProperty(OS_API_KEY) || '';
@@ -803,6 +874,16 @@ function autoRenewPass() {
         noteObj.added = addList.length ? addList[0].v : 0;
         noteObj.balance = remList.length ? remList[0].v : 0;
         props().setProperty(RENEW_NOTE_KEY + id, JSON.stringify(noteObj));
+      } catch (e) {}
+      // تهنئة التجديد على الموبايل، لو الموظف فعّل التنبيهات. مافيش اشتراك = يتخطى بصمت.
+      try {
+        var noteForPush = props().getProperty(RENEW_NOTE_KEY + id);
+        var np = noteForPush ? JSON.parse(noteForPush) : null;
+        if (np) {
+          var pushLines = [];
+          for (var q1 = 0; q1 < (np.add || []).length; q1++) pushLines.push(np.add[q1].v + ' يوم ' + np.add[q1].t);
+          empPushSend(id, 'مبروك يا ' + name + ' تجديد العقد', 'تم إضافة ' + pushLines.join(' و ') + (np.newCarry != null ? (' — رصيدك السابق أصبح ' + np.newCarry + ' يوم') : ''));
+        }
       } catch (e) {}
       logAction({ name: 'النظام' }, 'تجديد تلقائي', name + ' (' + id + ')', 'التجديد الجديد: ' + stamp);
       renewed++;

@@ -167,6 +167,13 @@ const I18N = {
     renewSoonDays: (n) => `فاضل ${n} أيام على تجديد عقدك`,
     renewSoonTail: (d) => `يوم ${d}. متنساش تروح تجدد.`,
     renewSoonOk: "تمام",
+    empPushTitle: "فعّل التنبيهات عشان يوصلك تنبيه التجديد على موبايلك.",
+    empPushAllow: "السماح",
+    empPushLater: "مش دلوقتي",
+    empPushOn: "تم. هتوصلك التنبيهات على الجهاز ده.",
+    empPushOff: "التنبيهات مقفولة. تقدر تشغّلها في أي وقت من إعدادات المتصفح ← الإشعارات.",
+    empPushApk: "التنبيهات مش بتوصل جوه التطبيق المثبّت. افتح التطبيق من كروم على الموبايل وسجّل التنبيهات من هناك.",
+    empPushFail: "معرفناش نسجّل التنبيهات. جرّب تاني بعدين.",
     loading: "جارٍ التحميل…",
     working: "جارٍ التنفيذ…",
     results: (n) => `${fmtNum(n)} ${arPlural(n, { zero: "موظف", one: "موظف", two: "موظفان", few: "موظفين", many: "موظفًا" })}`,
@@ -375,6 +382,13 @@ const I18N = {
     renewSoonDays: (n) => `${n} days left until your contract renewal`,
     renewSoonTail: (d) => `on ${d}. Do not forget to go and renew.`,
     renewSoonOk: "OK",
+    empPushTitle: "Turn on notifications so your renewal reminder reaches your phone.",
+    empPushAllow: "Allow",
+    empPushLater: "Not now",
+    empPushOn: "Done. Notifications will reach this device.",
+    empPushOff: "Notifications are off. You can turn them on any time from your browser settings, Notifications.",
+    empPushApk: "Notifications do not arrive inside the installed app. Open the app in Chrome on your phone and turn them on there.",
+    empPushFail: "We could not register notifications. Try again later.",
     loading: "Loading…",
     working: "Working…",
     results: (n) => `${n} employees`,
@@ -878,6 +892,62 @@ async function doSetup(e) {
     setBusy(btn, false);
   }
 }
+/* تنبيهات الموظف: طلب واحد بس على الجهاز، وبعد كده مفيش إزعاج.
+   الاشتراك بيتخزن على رقم البصمة، ومفيش بث لأي حد تاني. */
+function empPushAskedKey(id) { return "ml_push_asked:" + String(id || ""); }
+function isApkWebView() {
+  const ua = navigator.userAgent || "";
+  return /; wv\)/.test(ua) || /InstinctAPK|metro-leaves-apk/i.test(ua);
+}
+
+function showEmpPush(emp) {
+  const host = $("empPushCard");
+  if (!host) return;
+  host.innerHTML = "";
+  if (!emp) return;
+  if (isApkWebView()) { host.innerHTML = `<p class="emp-push-note">${esc(t("empPushApk"))}</p>`; return; }
+  if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) return;
+  if (Notification.permission === "granted") return;
+  let asked = "";
+  try { asked = localStorage.getItem(empPushAskedKey(emp.id)) || ""; } catch (e) {}
+  if (asked) {
+    if (Notification.permission === "denied") host.innerHTML = `<p class="emp-push-note">${esc(t("empPushOff"))}</p>`;
+    return;
+  }
+  host.innerHTML = `<div class="emp-push">
+    <p class="ep-title">${esc(t("empPushTitle"))}</p>
+    <div class="ep-actions">
+      <button class="btn btn-sm btn-primary" id="empPushOk" type="button">${esc(t("empPushAllow"))}</button>
+      <button class="btn btn-sm btn-ghost" id="empPushLater" type="button">${esc(t("empPushLater"))}</button>
+    </div>
+  </div>`;
+  const markAsked = () => { try { localStorage.setItem(empPushAskedKey(emp.id), "1"); } catch (e) {} };
+  const ok = $("empPushOk");
+  const later = $("empPushLater");
+  if (later) later.addEventListener("click", () => { markAsked(); host.innerHTML = `<p class="emp-push-note">${esc(t("empPushOff"))}</p>`; });
+  if (!ok) return;
+  ok.addEventListener("click", async () => {
+    ok.disabled = true;
+    try {
+      const os = await oneSignalReady();
+      const granted = await os.Notifications.requestPermission();
+      if (!granted || Notification.permission !== "granted") {
+        markAsked();
+        host.innerHTML = `<p class="emp-push-note">${esc(t("empPushOff"))}</p>`;
+        return;
+      }
+      const subId = await waitForPushId(os);
+      if (!subId) { host.innerHTML = `<p class="emp-push-note">${esc(t("empPushFail"))}</p>`; return; }
+      const data = await api({ action: "emp_push_sub", token: state.token, subId: subId });
+      if (!data || data.status !== "ok") { host.innerHTML = `<p class="emp-push-note">${esc(t("empPushFail"))}</p>`; return; }
+      markAsked();
+      host.innerHTML = `<p class="emp-push-note ok">${esc(t("empPushOn"))}</p>`;
+    } catch (err) {
+      host.innerHTML = `<p class="emp-push-note">${esc(t("empPushFail"))}</p>`;
+    }
+  });
+}
+
 function showRenewSoon(emp) {
   const host = $("renewSoonCard");
   if (!host) return;
@@ -932,6 +1002,7 @@ function enterEmployee(emp, message, changes) {
   showRenewNotice(state.renewNotice);
   state.renewNotice = null;
   showRenewSoon(emp);
+  showEmpPush(emp);
   if (message) alertBox("employeeAlert", "ok", message);
   $("identifier").value = ""; $("password").value = ""; if ($("loginMobile")) $("loginMobile").value = "";
 }
