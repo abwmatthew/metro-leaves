@@ -683,18 +683,73 @@ function adminsSheet() {
 }
 
 // يعرف مين المسؤول اللي بيدخل من الكود نفسه: كل مسؤول له كود خاص، ولا يُسمح بتكراره
+var ADMIN_FAIL_LIMIT = 8;
+var ADMIN_FAIL_WINDOW_MS = 10 * 60 * 1000;
+var ADMIN_LOCK_MS = 5 * 60 * 1000;
+
+function adminLocked() {
+  try {
+    var p = PropertiesService.getScriptProperties();
+    var at = Number(p.getProperty('alock') || 0);
+    if (!at) return false;
+    if (Date.now() - at < ADMIN_LOCK_MS) return true;
+    p.deleteProperty('alock');
+    p.deleteProperty('afail');
+    p.deleteProperty('afail_at');
+    return false;
+  } catch (e) { return false; }
+}
+
+function clearAdminFailures() {
+  try {
+    var p = PropertiesService.getScriptProperties();
+    p.deleteProperty('afail');
+    p.deleteProperty('afail_at');
+  } catch (e) {}
+}
+
+function registerAdminFailure() {
+  var n = 0;
+  try {
+    var p = PropertiesService.getScriptProperties();
+    var start = Number(p.getProperty('afail_at') || 0);
+    if (!start || Date.now() - start > ADMIN_FAIL_WINDOW_MS) {
+      start = Date.now();
+      p.setProperty('afail_at', String(start));
+      p.setProperty('afail', '0');
+    }
+    n = Number(p.getProperty('afail') || 0) + 1;
+    p.setProperty('afail', String(n));
+    if (n >= ADMIN_FAIL_LIMIT) {
+      p.setProperty('alock', String(Date.now()));
+      p.deleteProperty('afail');
+      p.deleteProperty('afail_at');
+    }
+    // محاولة واحدة كل ٥ دقايق في السجل، مش صف لكل محاولة
+    var last = Number(p.getProperty('afail_log') || 0);
+    if (Date.now() - last > 5 * 60 * 1000) {
+      p.setProperty('afail_log', String(Date.now()));
+      logAction({ name: 'النظام' }, n >= ADMIN_FAIL_LIMIT ? 'قفل دخول المسؤول' : 'كود مسؤول غلط', '', 'المحاولة ' + n);
+    }
+  } catch (e) {}
+  return n;
+}
+
 function adminAuth(code) {
   var raw = String(code == null ? '' : code).trim();
   if (!raw) return null;
+  if (adminLocked()) return null;
   var sheet = adminsSheet();
   var values = sheet.getDataRange().getValues();
   for (var r = 1; r < values.length; r++) {
     var row = values[r];
     if (!isActive(row[2])) continue;
     if (codeMatches(cellText(row[1]), raw)) {
+      clearAdminFailures();
       return { name: cellText(row[0]), primary: isActive(row[3]), rowIndex: r };
     }
   }
+  registerAdminFailure();
   return null;
 }
 
@@ -848,7 +903,13 @@ function adminArchive(req, who) {
   var row = findRow(book, req.id);
   if (!row) return jsonResponse({ status: 'not_found' });
   var id = digitsOnly(row.values[row.cols.id]);
-  var archive = ensureSheet(ARCHIVE_SHEET, book.header.concat(['تاريخ الحذف', 'بواسطة']));
+  var want = book.header.concat(['تاريخ الحذف', 'بواسطة']);
+  var archive = ensureSheet(ARCHIVE_SHEET, want);
+  // الورقة موجودة من قبل بعناوين أقل: نكمّل صف العناوين ليطابق اللي بنكتبه
+  var head = archive.getRange(1, 1, 1, want.length).getValues()[0];
+  for (var h = 0; h < want.length; h++) {
+    if (cellText(head[h]) !== cellText(want[h])) archive.getRange(1, h + 1).setValue(want[h]);
+  }
   archive.appendRow(row.values.concat([new Date(), who.name]));
   book.sheet.deleteRow(row.index + 1);
   clearLock(id);
