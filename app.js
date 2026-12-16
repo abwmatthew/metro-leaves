@@ -743,7 +743,10 @@ function setText(id, value) { const el = $(id); if (el) el.textContent = value; 
 const VIEWS = ["viewLogin", "viewEmployee", "viewAdminLogin", "viewAdmin"];
 function showView(name) {
   if (name === "viewAdminLogin" && typeof showAdminBioButton === "function") showAdminBioButton();
-  if (name === "viewAdmin" && typeof renderDiag === "function") renderDiag();
+  if (name === "viewAdmin") {
+    if (typeof showAdminBioCard === "function") showAdminBioCard();
+    if (typeof renderDiag === "function") renderDiag();
+  }
   VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
   $("btnLogout").classList.toggle("hidden", name === "viewLogin" || name === "viewAdminLogin");
   window.scrollTo({ top: 0, behavior: "smooth" });
