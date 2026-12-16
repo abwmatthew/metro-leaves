@@ -105,6 +105,7 @@ const I18N = {
     errBlocked: "هذا الحساب موقوف من الاستعلام. كلّم مسؤول الإدارة لإعادة تفعيله.",
     errLocked: "تم قفل الحساب بعد ٣ محاولات غير صحيحة. كلّم المسؤول لفتحه.",
     errWeak: "الكود قصير. اختر ٤ خانات على الأقل.",
+    errWeakAdmin: "كود المسؤول لازم ٦ خانات على الأقل.",
     errMismatch: "الكود وتأكيده غير متطابقين. أعد كتابتهما بنفس الصيغة.",
     errAlreadySet: "هذا الحساب له كود بالفعل. سجّل الدخول بالكود الحالي، أو اطلب من الإدارة تصفيره.",
     errEmpty: "اكتب رقم البصمة أو الموبايل أولاً.",
@@ -238,7 +239,7 @@ const I18N = {
     errPrimaryLocked: "لا يمكن إيقاف أو حذف صاحب النظام.",
     feedLive: "يتحدث تلقائياً كل ٢٠ ثانية وهو مفتوح.",
     saveBtn: "حفظ",
-    codeLabel: (name) => `كود جديد لـ ${name}`,
+    codeLabel: (name) => `كود جديد لـ ${name} — ٦ خانات على الأقل`,
     codeHint: "اتركه فارغاً واضغط حفظ ليُنشئ كوداً جديداً عند دخوله القادم.",
     daysLabel: (type, mode) => mode === "set" ? `الرصيد المتبقي لـ ${type}` : `أيام ${type}`,
     daysHint: "موجب للإضافة، سالب للخصم.",
@@ -326,6 +327,7 @@ const I18N = {
     errBlocked: "This account is blocked from viewing balances. Ask the administrator to reactivate it.",
     errLocked: "This account is locked after 3 wrong attempts. Ask the administrator to unlock it.",
     errWeak: "That code is too short. Use at least 4 characters.",
+    errWeakAdmin: "The admin code must be at least 6 characters.",
     errMismatch: "The code and its confirmation do not match. Type both again.",
     errAlreadySet: "This account already has a code. Sign in with it, or ask the administration to reset it.",
     errEmpty: "Enter the fingerprint or mobile number first.",
@@ -459,7 +461,7 @@ const I18N = {
     errPrimaryLocked: "The owner cannot be disabled or removed.",
     feedLive: "Updates by itself every 20 seconds while this page is open.",
     saveBtn: "Save",
-    codeLabel: (name) => `New code for ${name}`,
+    codeLabel: (name) => `New code for ${name} — at least 6 characters`,
     codeHint: "Leave it empty and save to force a new code on their next sign-in.",
     daysLabel: (type, mode) => mode === "set" ? `Remaining balance for ${type}` : `Days for ${type}`,
     daysHint: "A positive number adds, a negative number removes.",
@@ -1618,7 +1620,7 @@ async function loadAdminSide() {
 
 function adminResultText(data, okText) {
   if (data && data.status === "ok") return { kind: "ok", text: okText };
-  const map = { code_taken: "errCodeTaken", name_taken: "errNameTaken", not_allowed: "errNotAllowed", primary_locked: "errPrimaryLocked", weak_password: "errWeak", negative: "errNegative" };
+  const map = { code_taken: "errCodeTaken", name_taken: "errNameTaken", not_allowed: "errNotAllowed", primary_locked: "errPrimaryLocked", weak_password: "errWeak", weak_admin_code: "errWeakAdmin", negative: "errNegative" };
   return { kind: "error", text: t(map[data && data.status] || "errServer") };
 }
 
@@ -1645,6 +1647,7 @@ async function adminAdmAct(kind, name, active) {
       fields: [{ type: "text", dir: "ltr", placeholder: "••••", label: t("adminCodeLabel") }],
       onOk: async (vals) => {
         if (!vals[0]) return;
+        if (String(vals[0]).trim().length < 6) { alertBox("adminAlert", "error", t("errWeakAdmin")); return; }
         const data = await api({ action: "admin_set_code", adminCode: state.adminCode, name: name, code: vals[0] });
         const res = adminResultText(data, t("okAdminCode"));
         alertBox("adminAlert", res.kind, res.text);

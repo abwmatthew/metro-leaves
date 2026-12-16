@@ -8,6 +8,8 @@
 var SHEET_NAME = 'Employees';
 var SPREADSHEET_ID = '1NT-XOHfK2MpMTk6hi-_MMFRox6IeNv1QZMGpgUxi_xE';
 var MIN_CODE_LENGTH = 4;
+// كود المسؤول أطول: بيتكتب على الموبايل مرة كل فترة، و٦ خانات حد أدنى معقول.
+var MIN_ADMIN_CODE_LENGTH = 6;
 var MAX_ATTEMPTS = 3;
 var LOCK_MINUTES = 15;
 var MAX_TYPES = 5;
@@ -1216,7 +1218,7 @@ function adminSetCode(req, who) {
   if (!who.primary) return jsonResponse({ status: 'not_allowed' });
   var name = String(req.name == null ? '' : req.name).trim();
   var code = String(req.code == null ? '' : req.code).trim();
-  if (code.length < MIN_CODE_LENGTH) return jsonResponse({ status: 'weak_password' });
+  if (code.length < MIN_ADMIN_CODE_LENGTH) return jsonResponse({ status: 'weak_admin_code' });
   var sheet = adminsSheet();
   var values = sheet.getDataRange().getValues();
   for (var r = 1; r < values.length; r++) {
