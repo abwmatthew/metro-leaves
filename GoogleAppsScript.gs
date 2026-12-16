@@ -887,6 +887,8 @@ function autoRenewPass() {
       // بيتكتب مرة واحدة مع التجديد، وبيتمسح أول عرض ليه.
       try {
         var noteObj = { name: name, date: dateOnly(row[book.cols.renewal]), add: addList, rem: remList };
+        // العمالة الدائمة بتاخد تهنئة السنة الجديدة بدل رسالة تجديد العقد. حدث واحد، رسالة واحدة.
+        noteObj.kind = isPermanentContract(emp) ? 'greet' : 'renew';
         if (carryTotal) { noteObj.oldCarry = prevOldVal; noteObj.newCarry = prevOldVal + carryTotal; }
         // الحقول القديمة: تفضل موجودة لو نسخة قديمة من الواجهة لسه شغالة
         noteObj.added = addList.length ? addList[0].v : 0;
@@ -899,8 +901,13 @@ function autoRenewPass() {
         var np = noteForPush ? JSON.parse(noteForPush) : null;
         if (np) {
           var pushLines = [];
-          for (var q1 = 0; q1 < (np.add || []).length; q1++) pushLines.push(np.add[q1].v + ' يوم ' + np.add[q1].t);
-          empPushSend(id, 'مبروك يا ' + name + ' تجديد العقد', 'تم إضافة ' + pushLines.join(' و ') + (np.newCarry != null ? (' — رصيدك السابق أصبح ' + np.newCarry + ' يوم') : ''));
+          if (np.kind === 'greet') {
+            for (var q2 = 0; q2 < (np.rem || []).length; q2++) pushLines.push(np.rem[q2].v + ' يوم ' + np.rem[q2].t);
+            empPushSend(id, 'كل سنة وانت طيب يا ' + name, 'مبروك، الرصيد الجديد نزل — رصيدك الحالي: ' + pushLines.join('، ') + (np.newCarry != null ? (' — الرصيد السابق أصبح: ' + np.newCarry + ' يوم') : ''));
+          } else {
+            for (var q1 = 0; q1 < (np.add || []).length; q1++) pushLines.push(np.add[q1].v + ' يوم ' + np.add[q1].t);
+            empPushSend(id, 'مبروك يا ' + name + ' تجديد العقد', 'تم إضافة ' + pushLines.join(' و ') + (np.newCarry != null ? (' — رصيدك السابق أصبح ' + np.newCarry + ' يوم') : ''));
+          }
         }
       } catch (e) {}
       logAction({ name: 'النظام' }, 'تجديد تلقائي', name + ' (' + id + ')', 'التجديد الجديد: ' + stamp);

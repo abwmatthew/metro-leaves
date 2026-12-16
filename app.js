@@ -163,6 +163,10 @@ const I18N = {
     renewNoticeCarried: (n) => `تم ترحيل ${n} يوم رصيد سابق`,
     renewNoticeCarryTotal: (n) => `مجموع الرصيد السابق أصبح ${n} يوم`,
     renewNoticeOk: "تمام",
+    greetHi: "كل سنة وانت طيب يا",
+    greetTitle: "مبروك، الرصيد الجديد نزل",
+    greetCurrent: (list) => `رصيدك الحالي: ${list}`,
+    greetPrevious: (n) => `الرصيد السابق أصبح: ${n} يوم`,
     renewSoonWeek: "فاضل أسبوع على تجديد عقدك",
     renewSoonDays: (n) => `فاضل ${n} أيام على تجديد عقدك`,
     renewSoonTail: (d) => `يوم ${d}. متنساش تروح تجدد.`,
@@ -378,6 +382,10 @@ const I18N = {
     renewNoticeCarried: (n) => `Carried over: ${n} days of previous balance`,
     renewNoticeCarryTotal: (n) => `Previous balance is now: ${n} days`,
     renewNoticeOk: "OK",
+    greetHi: "Happy new year",
+    greetTitle: "Good news, the new balance is in",
+    greetCurrent: (list) => `Your balance now: ${list}`,
+    greetPrevious: (n) => `Previous balance is now: ${n} days`,
     renewSoonWeek: "One week left until your contract renewal",
     renewSoonDays: (n) => `${n} days left until your contract renewal`,
     renewSoonTail: (d) => `on ${d}. Do not forget to go and renew.`,
@@ -980,6 +988,19 @@ function showRenewNotice(note) {
   const line = (v, typeName) => `<p class="rn-val"><b class="num">${esc(fmtNum(v))}</b> ${esc(dayWord(v))} ${esc(typeName || "")}</p>`;
   const addList = Array.isArray(note.add) ? note.add : (note.added != null ? [{ t: "", v: note.added }] : []);
   const remList = Array.isArray(note.rem) ? note.rem : (note.balance != null ? [{ t: "", v: note.balance }] : []);
+  if (note.kind === "greet") {
+    const cur = remList.map((x) => `${fmtNum(x.v)} ${dayWord(x.v)} ${x.t || ""}`.trim()).join("، ");
+    host.innerHTML = `<div class="renew-note greet">
+      <p class="rn-hi">${esc(t("greetHi"))} ${esc(note.name || "")}</p>
+      <p class="rn-title">${esc(t("greetTitle"))}</p>
+      <p class="rn-val">${esc(t("greetCurrent", cur))}</p>
+      ${note.newCarry != null ? `<p class="rn-carry rn-carry-total">${esc(t("greetPrevious", fmtNum(note.newCarry)))}</p>` : ""}
+      <button class="btn btn-sm" id="rnOk" type="button">${esc(t("renewNoticeOk"))}</button>
+    </div>`;
+    const gb = $("rnOk");
+    if (gb) gb.addEventListener("click", () => { host.innerHTML = ""; });
+    return;
+  }
   host.innerHTML = `<div class="renew-note">
     <p class="rn-hi">${esc(t("renewNoticeHi"))} ${esc(note.name || "")} ${esc(t("renewNoticeTitle"))}</p>
     <p class="rn-label">${esc(t("renewNoticeAdded"))}</p>
