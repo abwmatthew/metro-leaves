@@ -557,6 +557,7 @@ function empRenewalReminders() {
     if (!emp || !emp.renewalDate) continue;
     var left = daysUntil(row[book.cols.renewal]);
     if (left !== 7) continue;
+    if (isPermanentContract(emp)) continue;
     var when = formatDateShort(row[book.cols.renewal]);
     if (empPushSend(emp.id, 'تجديد العقد', 'فاضل أسبوع على تجديد عقدك — يوم ' + when + '. متنساش تروح تجدد.')) sent++;
   }
@@ -816,6 +817,11 @@ function carriesType(name) {
   return normType(name) === normType(CARRY_TYPE);
 }
 
+// العمالة الدائمة مش بتاخد تنبيهات تجديد. نوع التعاقد الفاضي = متعاقد.
+function isPermanentContract(emp) {
+  return normType(emp && emp.contractType) === normType('عمالة دائمة');
+}
+
 function renewalNext(current) {
   var cur = (current instanceof Date) ? current : new Date(current);
   if (!cur || isNaN(cur.getTime())) cur = new Date();
@@ -833,7 +839,7 @@ function autoRenewPass() {
     if (!emp || !emp.renewalDate) continue;
     var left = daysUntil(row[book.cols.renewal]);
     if (left === null) continue;
-    if (left === 1) soon.push(emp.name);
+    if (left === 1 && !isPermanentContract(emp)) soon.push(emp.name);
     if (left > 0) continue;
     due++;
     var lock = LockService.getScriptLock();

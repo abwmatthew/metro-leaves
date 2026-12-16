@@ -953,6 +953,7 @@ function showRenewSoon(emp) {
   if (!host) return;
   host.innerHTML = "";
   const d = Number(emp && emp.renewalInDays);
+  if (isPermanent(emp)) return;
   if (!isFinite(d) || d < 1 || d > 7) return;
   const id = String(emp.id || "");
   const key = "ml_renewsoon:" + id + ":" + new Date().toISOString().slice(0, 10);
@@ -1052,7 +1053,13 @@ async function restoreAdminSession() {
   } catch (err) {}
 }
 
-function renewSoon(emp) { return typeof emp.renewalInDays === "number" && emp.renewalInDays >= 0 && emp.renewalInDays <= 30; }
+/* العمالة الدائمة مش بتاخد تنبيهات تجديد خالص: بيتجددوا أول السنة وكلنا عارفين.
+   نوع التعاقد الفاضي بيتعامل كأنه متعاقد، عشان محدش يسقط من التنبيه بالغلط. */
+function isPermanent(emp) {
+  const c = String((emp && emp.contractType) || "").trim();
+  return c === "عمالة دائمة";
+}
+function renewSoon(emp) { return !isPermanent(emp) && typeof emp.renewalInDays === "number" && emp.renewalInDays >= 0 && emp.renewalInDays <= 30; }
 function visibleEmployees() {
   let list = state.adminEmployees.slice();
   if (state.filter === "renew") list = list.filter(renewSoon);
@@ -1514,7 +1521,7 @@ function renderBrief() {
     ? fails.map((f) => `<li><span class="b-when num">${esc(f.at)}</span><span class="b-who">${esc(f.target)}</span><span class="b-when">${esc(f.details)}</span></li>`).join("")
     : `<li class="b-empty">${esc(t("failNone"))}</li>`;
   const freshCount = state.freshCount || 0;
-  const auto = state.adminEmployees.filter((e) => typeof e.renewalInDays === "number" && e.renewalInDays >= 0 && e.renewalInDays <= 1);
+  const auto = state.adminEmployees.filter((e) => !isPermanent(e) && typeof e.renewalInDays === "number" && e.renewalInDays >= 0 && e.renewalInDays <= 1);
   const autoHtml = auto.length
     ? `<div class="renew-auto">
         <p class="ra-title">${esc(t("renewAutoTitle"))} — ${esc(t(auto.every((e) => e.renewalInDays === 0) ? "renewAutoToday" : "renewAutoTomorrow"))}</p>
