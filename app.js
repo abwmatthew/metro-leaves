@@ -155,6 +155,12 @@ const I18N = {
     stmtPrint: "طباعة / PDF",
     stmtClose: "إغلاق",
     stmtPrinted: "طُبع في",
+    empPushTitle: "تنبيه يوم التجديد",
+    empPushNote: "فعّل التنبيه على الجهاز ده، ويوصلك إشعار يوم ما يتجدد عقدك.",
+    empPushAllow: "السماح",
+    empPushOn: "التنبيه مفعّل على الجهاز ده.",
+    empPushDenied: "المتصفح رفض الإشعارات. لو غيّرت رأيك، اسمح بالإشعارات للموقع من إعدادات المتصفح.",
+    empPushErr: "ما قدرناش نفعّل التنبيه على الجهاز ده. جرّب تاني بعد شوية.",
     loading: "جارٍ التحميل…",
     working: "جارٍ التنفيذ…",
     results: (n) => `${fmtNum(n)} ${arPlural(n, { zero: "موظف", one: "موظف", two: "موظفان", few: "موظفين", many: "موظفًا" })}`,
@@ -351,6 +357,12 @@ const I18N = {
     stmtPrint: "Print / PDF",
     stmtClose: "Close",
     stmtPrinted: "Printed",
+    empPushTitle: "Renewal-day alert",
+    empPushNote: "Turn this on for this device and you get a notification on the day your contract renews.",
+    empPushAllow: "Allow",
+    empPushOn: "The alert is on for this device.",
+    empPushDenied: "The browser refused notifications. If you change your mind, allow notifications for this site in the browser settings.",
+    empPushErr: "Could not turn the alert on for this device. Try again in a moment.",
     loading: "Loading…",
     working: "Working…",
     results: (n) => `${n} employees`,
@@ -513,6 +525,8 @@ const state = {
   pendingId: null,
   pendingMobile: "",
   adminCode: readAdminCode(),
+  token: "",
+  empPush: null,
   openPerson: null,
   inflight: false,
   changes: null,
@@ -684,6 +698,45 @@ function renderEmployee() {
   facts.push([t("contract"), emp.contractType || t("notGiven")]);
   facts.push([t("mobile"), emp.mobile ? `<span class="num">${esc(fmtNum(emp.mobile))}</span>` : t("notGiven")]);
   $("employeeFacts").innerHTML = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("");
+  renderEmpPush();
+}
+
+/* تنبيه يوم التجديد على جهاز الموظف نفسه — اشتراك منفصل تماماً عن اشتراك اللوحة */
+function renderEmpPush() {
+  const box = $("empPushCard");
+  if (!box || !state.employee) return;
+  const p = state.empPush || (state.empPush = { status: "idle", busy: false });
+  if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) { box.innerHTML = ""; return; }
+  if (p.status === "idle" && Notification.permission === "denied") p.status = "denied";
+  let line = t("empPushNote");
+  let btn = `<button class="btn btn-sm" id="empPushBtn" type="button" ${p.busy ? "disabled" : ""}>${esc(p.busy ? t("pushBusy") : t("empPushAllow"))}</button>`;
+  if (p.status === "on") { line = t("empPushOn"); btn = ""; }
+  else if (p.status === "denied") { line = t("empPushDenied"); btn = ""; }
+  else if (p.status === "error") line = t("empPushErr");
+  box.innerHTML = `<div class="card">
+    <div class="card-head"><h2 class="card-title">${esc(t("empPushTitle"))}</h2>${btn}</div>
+    <p class="card-note">${esc(line)}</p>
+  </div>`;
+  const b = $("empPushBtn");
+  if (b) b.addEventListener("click", enableEmpPush);
+}
+
+async function enableEmpPush() {
+  const p = state.empPush;
+  if (!p || p.busy) return;
+  p.busy = true; p.status = "working"; renderEmpPush();
+  try {
+    const os = await oneSignalReady();
+    const granted = await os.Notifications.requestPermission();
+    if (!granted || Notification.permission !== "granted") { p.status = "denied"; p.busy = false; renderEmpPush(); return; }
+    const id = await waitForPushId(os);
+    if (!id) { p.status = "error"; p.busy = false; renderEmpPush(); return; }
+    const data = await api({ action: "emp_push_sub", token: state.token, subId: id, ua: navigator.userAgent.slice(0, 60) });
+    if (!data || data.status !== "ok") throw Object.assign(new Error("save"), { kind: "server" });
+    p.status = "on"; p.busy = false; renderEmpPush();
+  } catch (err) {
+    p.status = "error"; p.busy = false; renderEmpPush();
+  }
 }
 
 /* --------------------------------------------------------------- الترحيب والشارة وتنبيه التغيير */
@@ -808,7 +861,7 @@ async function doLogin(e) {
   setBusy(btn, true);
   try {
     const data = await api({ action: "login", id: identifier, password, mobile });
-    if (data.status === "ok") { enterEmployee(data.employee, null, data.changes); return; }
+    if (data.status === "ok") { state.token = data.token || ""; enterEmployee(data.employee, null, data.changes); return; }
     if (data.status === "setup_required") {
       state.pendingId = identifier;
       state.pendingMobile = mobile;
@@ -839,7 +892,7 @@ async function doSetup(e) {
   setBusy(btn, true);
   try {
     const data = await api({ action: "set_password", id: state.pendingId, mobile: state.pendingMobile, newPassword: p1 });
-    if (data.status === "ok") { state.pendingId = null; state.pendingMobile = ""; enterEmployee(data.employee, t("okSaved"), data.changes); return; }
+    if (data.status === "ok") { state.pendingId = null; state.pendingMobile = ""; state.token = data.token || ""; enterEmployee(data.employee, t("okSaved"), data.changes); return; }
     if (data.status === "locked") alertBox("setupAlert", "error", t("errLocked"));
     else if (data.status === "wrong_password") alertBox("setupAlert", "error", t("errFirstEntry"));
     else if (data.status === "already_set") alertBox("setupAlert", "error", t("errAlreadySet"));

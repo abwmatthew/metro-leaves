@@ -110,6 +110,7 @@ function doPost(e) {
       if (action === 'admin_ping') return adminPing(who, req);
       return jsonResponse({ status: 'unknown_action' });
     }
+    if (action === 'emp_push_sub') return empPushSub(req);
     return employeeAction(req, action);
   } catch (err) {
     return jsonResponse({ status: 'error', message: String(err) });
@@ -375,7 +376,8 @@ function employeeAction(req, action) {
     book.sheet.getRange(row.index + 1, row.cols.pass + 1).setValue(stored);
     row.values[row.cols.pass] = stored;
     clearLock(id);
-    return jsonResponse({ status: 'ok', employee: buildEmployee(row.values, row.cols, book.header), changes: null });
+    var freshEmp = buildEmployee(row.values, row.cols, book.header);
+    return jsonResponse({ status: 'ok', employee: freshEmp, changes: null, token: issueToken(id, freshEmp) });
   }
 
   if (!saved) {
@@ -416,6 +418,7 @@ function employeeAction(req, action) {
 var OS_APP_ID = 'f59aa5fd-b2e0-4ccc-b761-94042d3057e9';
 var OS_SITE = 'https://abwmatthew.github.io/metro-leaves/';
 var OS_SUB_KEY = 'os:sub';
+var OS_EMP_KEY = 'os:empsub';
 var OS_API_KEY = 'os:key';
 
 // القيمة القديمة كانت معرّف واحد؛ بقت قائمة JSON، وبنقرأ الاتنين.
@@ -509,6 +512,71 @@ function adminPushTest(req) {
     out.body = String(err).slice(0, 200);
   }
   return jsonResponse(out);
+}
+
+// اشتراكات الموظفين: {badgeId: [subId, ...]} — منفصلة تماماً عن اشتراك اللوحة
+function empSubMap() {
+  var raw = '';
+  try { raw = props().getProperty(OS_EMP_KEY) || ''; } catch (e) { return {}; }
+  if (!raw) return {};
+  try {
+    var m = JSON.parse(raw);
+    return (m && typeof m === 'object') ? m : {};
+  } catch (e) { return {}; }
+}
+
+function empSubList(id) {
+  var map = empSubMap();
+  var list = map[String(id)];
+  return Object.prototype.toString.call(list) === '[object Array]' ? list : [];
+}
+
+function empPushSub(req) {
+  var hit = resumeByToken(req.token);
+  if (!hit) return jsonResponse({ status: 'expired' });
+  var sub = String(req.subId == null ? '' : req.subId).trim();
+  if (sub.length < 8) return jsonResponse({ status: 'error' });
+  var id = String(hit.id);
+  var map = empSubMap();
+  var list = Object.prototype.toString.call(map[id]) === '[object Array]' ? map[id].slice() : [];
+  if (list.indexOf(sub) < 0) {
+    list.push(sub);
+    if (list.length > 3) list = list.slice(list.length - 3);
+  }
+  map[id] = list;
+  props().setProperty(OS_EMP_KEY, JSON.stringify(map));
+  try {
+    logAction({ name: 'النظام' }, 'تفعيل تنبيه الموظف',
+      (hit.emp && hit.emp.name ? hit.emp.name : id) + ' (' + id + ')', sub.slice(0, 8) + '…');
+  } catch (e) {}
+  return jsonResponse({ status: 'ok', count: list.length });
+}
+
+// رسالة ليلة التجديد: للموظف نفسه بس. مافيش اشتراك = نتخطاه في هدوء،
+// ومافيش أي إرسال جماعي لو مفيش اشتراك.
+function empPushSend(id, name, added, balance) {
+  var list = empSubList(id);
+  if (!list.length) return false;
+  var key = '';
+  try { key = props().getProperty(OS_API_KEY) || ''; } catch (e) { return false; }
+  if (!key) return false;
+  var body = 'مبروك يا ' + name + ' تجديد العقد\n' + 'تم إضافة ' + added + '\n' + 'رصيدك الحالي ' + balance;
+  try {
+    var res = UrlFetchApp.fetch('https://api.onesignal.com/notifications', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Key ' + key },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        app_id: OS_APP_ID,
+        include_subscription_ids: list,
+        target_channel: 'push',
+        headings: { en: 'تجديد العقد', ar: 'تجديد العقد' },
+        contents: { en: body, ar: body }
+      })
+    });
+    return res.getResponseCode() === 200;
+  } catch (e) { return false; }
 }
 
 function adminPushKey(req) {
@@ -774,6 +842,21 @@ function autoRenewPass() {
         book.sheet.getRange(r + 1, book.cols.previous + 1).setValue(String(prevOld + carryTotal));
       }
       book.sheet.getRange(r + 1, book.cols.renewal + 1).setValue(nextDate);
+      // رسالة ليلة التجديد: مرة واحدة لكل تجديد، مهما تكرر التشغيل
+      try {
+        var msgKey = 'renewmsg:' + id + ':' + stamp;
+        if (props().getProperty(msgKey) !== 'sent') {
+          var nowBalance = 0;
+          for (var q = 0; q < MAX_TYPES; q++) {
+            var qc = TYPES_START_COL - 1 + q;
+            if (!carriesType(cellText(book.header[qc]))) continue;
+            var qparts = cellText(row[qc]).split('/');
+            nowBalance = Number(latinDigits(String(qparts[0] == null ? '' : qparts[0]).trim())) || 0;
+            break;
+          }
+          if (empPushSend(id, name, carryTotal, nowBalance)) props().setProperty(msgKey, 'sent');
+        }
+      } catch (e) {}
       logAction({ name: 'النظام' }, 'تجديد تلقائي', name + ' (' + id + ')', 'التجديد الجديد: ' + stamp);
       renewed++;
       out.push({ id: id, name: name, date: stamp });
@@ -803,6 +886,8 @@ function autoRenewInfo() {
   try { last = props().getProperty(RENEW_LAST_KEY) || ''; } catch (e) {}
   return { enabled: AUTO_RENEW_ENABLED, carryType: CARRY_TYPE, lastRun: last };
 }
+
+
 
 
 
