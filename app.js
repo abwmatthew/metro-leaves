@@ -56,6 +56,23 @@ const I18N = {
     identifierHintFirst: "رقم بصمتك زي ما هو مكتوب.",
     firstEntryNote: (name) => (name ? `أهلاً ${name}. دي أول مرة تدخل: اختار رقم سري، واكتب رقم تليفونك، وبعد كده تدخل بالبصمة أو بالتليفون.` : "دي أول مرة تدخل: اختار رقم سري، واكتب رقم تليفونك، وبعد كده تدخل بالبصمة أو بالتليفون."),
     savePassBtn: "حفظ الرقم السري والدخول",
+    bioLoginBtn: "الدخول ببصمة الموبايل",
+    bioHint: "بصمة صباعك على الموبايل، مش رقم البصمة اللي في الشيت.",
+    bioOfferTitle: "تفعّل بصمة الموبايل؟",
+    bioOfferBody: "هتدخل بعد كده ببصمة صباعك على الموبايل، من غير ما تكتب رقمك السري. تقدر تلغيها في أي وقت.",
+    bioEnrollBtn: "تفعيل",
+    bioLaterBtn: "مش دلوقتي",
+    bioDone: "تم تفعيل بصمة الموبايل. من المرة الجاية ادخل بصباعك.",
+    bioFailed: "بصمة الموبايل ما اتعرفتش. جرّب تاني، أو ادخل برقمك السري.",
+    bioNone: "مفيش بصمة مسجلة على الموبايل ده. ادخل برقمك السري الأول، وبعدها فعّلها.",
+    bioCancelled: "بصمة الموبايل ما اتعرفتش. جرّب تاني، أو ادخل برقمك السري.",
+    bioUnsupported: "الموبايل ده مايدعمش بصمة الموبايل. ادخل برقمك السري.",
+    bioEnrollFailed: "ما قدرناش نفعّل البصمة. جرّب تاني بعدين.",
+    errSession: "انتهت الجلسة. سجّل دخول تاني.",
+    bioFixBtn: "مسح بصمة الموبايل",
+    bioStateOn: "بصمة الموبايل: مفعّلة",
+    bioStateOff: "بصمة الموبايل: مش مفعّلة",
+    okBioCleared: (name) => `اتمسحت بصمة الموبايل بتاعة ${name}. هيسجلها من جديد من موبايله.`,
     loginBtn: "دخول",
     adminLink: "دخول مسؤول النظام",
     newPassLabel: "الرقم السري",
@@ -289,6 +306,23 @@ const I18N = {
     identifierHintFirst: "Your fingerprint number, as written.",
     firstEntryNote: (name) => (name ? `Welcome ${name}. This is your first entry: choose a secret number and enter your phone number, then sign in with the fingerprint or the phone.` : "This is your first entry: choose a secret number and enter your phone number, then sign in with the fingerprint or the phone."),
     savePassBtn: "Save the number and sign in",
+    bioLoginBtn: "Sign in with the phone's fingerprint",
+    bioHint: "The fingerprint on your phone, not the fingerprint number in the sheet.",
+    bioOfferTitle: "Turn on fingerprint sign-in?",
+    bioOfferBody: "After this you sign in with your phone's fingerprint instead of typing your secret number. You can turn it off at any time.",
+    bioEnrollBtn: "Turn on",
+    bioLaterBtn: "Not now",
+    bioDone: "Fingerprint sign-in is on. Next time, use your finger.",
+    bioFailed: "That fingerprint was not recognised. Try again, or sign in with your secret number.",
+    bioNone: "There is no fingerprint saved on this phone. Sign in with your secret number first, then turn it on.",
+    bioCancelled: "That fingerprint was not recognised. Try again, or sign in with your secret number.",
+    bioUnsupported: "This phone cannot do fingerprint sign-in. Sign in with your secret number.",
+    bioEnrollFailed: "We could not turn it on. Try again later.",
+    errSession: "The session ended. Sign in again.",
+    bioFixBtn: "Clear the fingerprint",
+    bioStateOn: "Phone fingerprint: on",
+    bioStateOff: "Phone fingerprint: off",
+    okBioCleared: (name) => `${name}'s phone fingerprint was cleared. They will set it up again from their phone.`,
     loginBtn: "Sign in",
     adminLink: "Administrator sign-in",
     newPassLabel: "Secret number",
@@ -630,6 +664,7 @@ function applyLang() {
   if (state.employee) renderEmployee();
   if (state.adminEmployees.length) renderAdmin();
   if (state.firstEntry) setFirstEntryMode(true);
+  if (typeof showBioLoginButton === "function") showBioLoginButton();
 }
 
 /* --------------------------------------------------------------- الشبكة */
@@ -905,6 +940,7 @@ function setFirstEntryMode(on) {
   note && note.classList.toggle("hidden", !on);
 }
 function enterFirstEntry(id, name) {
+  showBioLoginButton();
   state.firstEntry = { id: id, name: name || "" };
   $("password").value = "";
   $("confirmPass").value = "";
@@ -1093,6 +1129,164 @@ function showRenewNotice(note) {
   if (b) b.addEventListener("click", () => { host.innerHTML = ""; });
 }
 
+
+/* --------------------------------------------------------------- بصمة الموبايل */
+/* بصمة الموبايل غير رقم البصمة: رقم البصمة هو رقمه في الشيت،
+   وبصمة الموبايل هي صباعه على الجهاز. الاتنين مختلفين وبيتكلموا باسمين مختلفين. */
+const BIO_SUPPORTED = (typeof window !== "undefined") && !!window.PublicKeyCredential && !!(navigator.credentials && navigator.credentials.create);
+
+function bufToB64u(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64uToBuf(s) {
+  const b = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b + "===".slice((b.length + 3) % 4);
+  const bin = atob(pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+function bioAvailableHere() {
+  return BIO_SUPPORTED && !state.firstEntry;
+}
+function showBioLoginButton() {
+  const btn = $("bioLogin");
+  if (!btn) return;
+  btn.classList.toggle("hidden", !bioAvailableHere());
+}
+
+async function doBioLogin() {
+  alertBox("loginAlert", null);
+  const identifier = $("identifier").value.trim();
+  if (!identifier) { alertBox("loginAlert", "error", t("errEmpty")); $("identifier").focus(); return; }
+  if (!BIO_SUPPORTED) { alertBox("loginAlert", "error", t("bioUnsupported")); return; }
+  const btn = $("bioLogin");
+  setBusy(btn, true);
+  try {
+    const begin = await api({ action: "wa_begin", id: identifier });
+    if (begin.status === "no_biometric") { alertBox("loginAlert", "error", t("bioNone")); return; }
+    if (begin.status === "blocked") { alertBox("loginAlert", "error", t("errBlocked")); return; }
+    if (begin.status === "locked") { alertBox("loginAlert", "error", t("errLocked")); return; }
+    if (begin.status !== "ok") { alertBox("loginAlert", "error", t("errWrong")); return; }
+    let cred;
+    try {
+      cred = await navigator.credentials.get({
+        publicKey: {
+          challenge: b64uToBuf(begin.challenge),
+          rpId: begin.rpId,
+          allowCredentials: (begin.allow || []).map((id) => ({ type: "public-key", id: b64uToBuf(id) })),
+          timeout: begin.timeout || 60000,
+          userVerification: "required"
+        }
+      });
+    } catch (e) {
+      alertBox("loginAlert", "error", t("bioCancelled"));
+      return;
+    }
+    if (!cred) { alertBox("loginAlert", "error", t("bioCancelled")); return; }
+    const res = cred.response;
+    const done = await api({
+      action: "wa_finish",
+      challenge: begin.challenge,
+      assertion: {
+        clientDataJSON: bufToB64u(res.clientDataJSON),
+        authenticatorData: bufToB64u(res.authenticatorData),
+        signature: bufToB64u(res.signature)
+      }
+    });
+    if (done.status === "ok") {
+      state.token = done.token || "";
+      state.renewNotice = done.renewNotice || null;
+      enterEmployee(done.employee, null, done.changes);
+      return;
+    }
+    if (done.status === "locked") alertBox("loginAlert", "error", t("errLocked"));
+    else if (done.status === "no_biometric") alertBox("loginAlert", "error", t("bioNone"));
+    else if (done.status === "expired") alertBox("loginAlert", "error", t("errSlow"));
+    else alertBox("loginAlert", "error", t("bioFailed"));
+  } catch (err) {
+    alertBox("loginAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+    showBioLoginButton();
+  }
+}
+
+/* العرض بيتعرض بس لصاحب الحساب اللي داخل دلوقتي، وبعد الدخول.
+   مافيش عرض لأي حد لسه ما دخلش، ولا على موبايل مشترك فيه حد تاني. */
+function showBioCard(emp) {
+  const host = $("bioCard");
+  if (!host) return;
+  host.innerHTML = "";
+  if (!emp || !state.token) return;
+  if (!BIO_SUPPORTED) return;
+  if (emp.hasBiometric) return;
+  host.innerHTML = `<div class="card">
+    <div class="card-head"><h2 class="card-title">${esc(t("bioOfferTitle"))}</h2></div>
+    <p class="card-note">${esc(t("bioOfferBody"))}</p>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="bioEnroll">${esc(t("bioEnrollBtn"))}</button>
+      <button class="btn btn-ghost" id="bioLater">${esc(t("bioLaterBtn"))}</button>
+    </div>
+  </div>`;
+  $("bioEnroll").addEventListener("click", doBioEnroll);
+  $("bioLater").addEventListener("click", () => { host.innerHTML = ""; });
+}
+
+async function doBioEnroll() {
+  if (!state.token) return;
+  const btn = $("bioEnroll");
+  setBusy(btn, true);
+  try {
+    const begin = await api({ action: "wa_register_begin", token: state.token });
+    if (begin.status === "expired") { alertBox("employeeAlert", "error", t("errSession")); return; }
+    if (begin.status !== "ok") { alertBox("employeeAlert", "error", t("errServer")); return; }
+    let cred;
+    try {
+      cred = await navigator.credentials.create({
+        publicKey: {
+          challenge: b64uToBuf(begin.challenge),
+          rp: begin.rp,
+          user: { id: b64uToBuf(begin.user.id), name: begin.user.name, displayName: begin.user.displayName },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          timeout: begin.timeout || 60000,
+          attestation: "none",
+          authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }
+        }
+      });
+    } catch (e) {
+      alertBox("employeeAlert", "error", t("bioCancelled"));
+      return;
+    }
+    if (!cred) { alertBox("employeeAlert", "error", t("bioCancelled")); return; }
+    const res = cred.response;
+    const done = await api({
+      action: "wa_register_finish",
+      token: state.token,
+      challenge: begin.challenge,
+      credential: {
+        clientDataJSON: bufToB64u(res.clientDataJSON),
+        attestationObject: bufToB64u(res.attestationObject)
+      }
+    });
+    if (done.status === "ok") {
+      if (state.employee) state.employee.hasBiometric = true;
+      $("bioCard").innerHTML = "";
+      alertBox("employeeAlert", "ok", t("bioDone"));
+      return;
+    }
+    alertBox("employeeAlert", "error", t("bioEnrollFailed"));
+  } catch (err) {
+    alertBox("employeeAlert", "error", errorText(err));
+  } finally {
+    setBusy(btn, false);
+  }
+}
+
 function enterEmployee(emp, message, changes) {
   state.employee = emp;
   state.changes = changes || null;
@@ -1103,6 +1297,7 @@ function enterEmployee(emp, message, changes) {
   state.renewNotice = null;
   showRenewSoon(emp);
   showEmpPush(emp);
+  showBioCard(emp);
   if (message) alertBox("employeeAlert", "ok", message);
   $("identifier").value = ""; $("password").value = ""; if ($("loginMobile")) $("loginMobile").value = "";
   if ($("confirmPass")) $("confirmPass").value = "";
@@ -1240,6 +1435,7 @@ function personCard(emp) {
         <button class="btn btn-sm btn-ghost" data-act="statement" data-id="${esc(emp.id)}">${t("stmtBtn")}</button>
         <button class="btn btn-sm btn-ghost" data-act="pass" data-id="${esc(emp.id)}">${t("changePass")}</button>
         <button class="btn btn-sm btn-ghost" data-act="mobile" data-id="${esc(emp.id)}">${t("mobileFixBtn")}</button>
+        ${emp.hasBiometric ? `<button class="btn btn-sm btn-ghost" data-act="bioclear" data-id="${esc(emp.id)}">${t("bioFixBtn")}</button>` : ""}
         <button class="btn btn-sm ${emp.blocked ? "btn-ghost" : "btn-primary"}" data-act="block" data-id="${esc(emp.id)}">${emp.blocked ? t("unblock") : t("block")}</button>
         ${state.isPrimary ? `<button class="btn btn-sm btn-danger" data-act="delete" data-id="${esc(emp.id)}">${t("deleteBtn")}</button>` : ""}
       </div>
@@ -1467,6 +1663,13 @@ async function adminAct(act, id, extra, mode) {
         } catch (err) { alertBox("adminAlert", "error", errorText(err)); }
       }
     });
+    return;
+  }
+  if (act === "bioclear") {
+    const data = await api({ action: "admin_clear_biometric", id: emp.id, adminCode: state.adminCode });
+    if (data.status !== "ok") { alertBox("adminAlert", "error", t("errServer")); return; }
+    await refreshAdmin();
+    alertBox("adminAlert", "ok", t("okBioCleared", emp.name));
     return;
   }
   if (act === "unlock") {
@@ -1955,6 +2158,7 @@ document.addEventListener("visibilitychange", () => {
 /* --------------------------------------------------------------- التشغيل */
 function bind() {
   $("loginForm").addEventListener("submit", doLogin);
+  if ($("bioLogin")) $("bioLogin").addEventListener("click", doBioLogin);
   $("loginCancel").addEventListener("click", () => { exitFirstEntry(); alertBox("loginAlert", null); $("identifier").value = ""; $("identifier").readOnly = false; });
   $("toAdmin").addEventListener("click", () => { alertBox("adminLoginAlert", null); showView("viewAdminLogin"); });
   $("adminBack").addEventListener("click", () => showView("viewLogin"));

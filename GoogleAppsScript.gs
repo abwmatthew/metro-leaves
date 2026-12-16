@@ -293,7 +293,8 @@ function buildEmployee(row, cols, header) {
     badgeColor: cols.badgeColor >= 0 ? cellText(row[cols.badgeColor]) : '',
     leaves: leaves,
     blocked: isBlocked(row[cols.blocked]),
-    hasPassword: !!cellText(row[cols.pass])
+    hasPassword: !!cellText(row[cols.pass]),
+    hasBiometric: !!waGet(id)
   };
 }
 
