@@ -200,6 +200,9 @@ const I18N = {
     pushErr: "تعذّر تفعيل التنبيهات. جرّب تاني.",
     pushBusy: "جارٍ التفعيل…",
     pushRetry: "إعادة المحاولة",
+    pushWaiting: "بنسجّل الجهاز عند OneSignal. أول مرة ممكن تاخد شوية ثواني، استنى.",
+    pushNoId: "المتصفح ما رجّعش معرّف الاشتراك، فالتنبيهات مش متفعّلة على الجهاز ده. افتح الصفحة في كروم على الموبايل واضغط تفعيل تاني.",
+    pushSaveFail: "الجهاز اشترك، بس التسجيل على السيرفر ما تمّش، فالإشعارات مش هتوصل. اضغط إعادة المحاولة.",
     addAdminHint: "اكتب الاسم والكود الذي سيستخدمه."
   },
   en: {
@@ -365,6 +368,9 @@ const I18N = {
   pushErr: "Could not turn alerts on. Try again.",
   pushBusy: "Turning on…",
   pushRetry: "Try again",
+  pushWaiting: "Registering this device with OneSignal. The first time can take a few seconds, hang on.",
+  pushNoId: "The browser never returned a subscription id, so alerts are NOT on for this device. Open the page in Chrome on the phone and press turn on again.",
+  pushSaveFail: "The device subscribed, but the server did not save it, so notifications will not arrive. Press try again.",
     addAdminHint: "Type the name and the code they will use."
   }
 };
@@ -1417,6 +1423,24 @@ async function savePushSub(id) {
   if (!data || data.status !== "ok") throw new Error("save");
 }
 
+/* أول اشتراك على جهاز بياخد وقت: بنسأل OneSignal عن المعرّف كل ثانية،
+   وبنجرب optIn تاني لو ما جاش، بدل ما نستسلم بعد ثانية ونص. */
+const PUSH_ID_WAIT_MS = 15000;
+const PUSH_ID_ROUNDS = 2;
+async function waitForPushId(os) {
+  const sub = os.User.PushSubscription;
+  let id = sub && sub.id;
+  for (let round = 0; round < PUSH_ID_ROUNDS && !id; round++) {
+    try { await sub.optIn(); } catch (err) {}
+    const started = Date.now();
+    while (!id && Date.now() - started < PUSH_ID_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, 1000));
+      id = sub && sub.id;
+    }
+  }
+  return id || "";
+}
+
 async function enablePush() {
   const p = state.push;
   if (p.busy) return;
@@ -1425,12 +1449,12 @@ async function enablePush() {
     const os = await oneSignalReady();
     const granted = await os.Notifications.requestPermission();
     if (!granted || Notification.permission !== "granted") { p.status = "blocked"; p.busy = false; renderPush(); return; }
-    const sub = os.User.PushSubscription;
-    let id = sub.id;
-    if (!id) { await sub.optIn(); await new Promise((r) => setTimeout(r, 1500)); id = sub.id; }
-    if (!id) { p.status = "error"; p.busy = false; renderPush(); return; }
+    p.status = "waiting"; renderPush();
+    const id = await waitForPushId(os);
+    if (!id) { p.status = "noid"; p.busy = false; renderPush(); return; }
     p.subId = id;
-    await savePushSub(id);
+    try { await savePushSub(id); }
+    catch (err) { p.status = "unsaved"; p.busy = false; renderPush(); return; }
     p.status = "on"; p.busy = false; renderPush();
   } catch (err) {
     p.status = "error"; p.busy = false; renderPush();
@@ -1463,8 +1487,12 @@ function renderPush() {
   else if (p.status === "unsupported") line = t("pushUnsupported");
   else if (p.status === "error") line = t("pushErr");
   else if (p.status === "working") line = t("pushBusy");
+  else if (p.status === "waiting") line = t("pushWaiting");
+  else if (p.status === "noid") line = t("pushNoId");
+  else if (p.status === "unsaved") line = t("pushSaveFail");
   if (p.status !== "on" && p.status !== "unsupported") {
-    const label = p.status === "working" ? t("pushBusy") : (p.status === "blocked" || p.status === "error" ? t("pushRetry") : t("pushEnable"));
+    const retry = p.status === "blocked" || p.status === "error" || p.status === "noid" || p.status === "unsaved";
+    const label = p.busy ? t("pushBusy") : (retry ? t("pushRetry") : t("pushEnable"));
     btn = `<button class="btn btn-sm" id="pushBtn" type="button" ${p.busy ? "disabled" : ""}>${esc(label)}</button>`;
   }
   box.innerHTML = `<div class="card">
