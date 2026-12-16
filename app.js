@@ -743,6 +743,7 @@ function setText(id, value) { const el = $(id); if (el) el.textContent = value; 
 const VIEWS = ["viewLogin", "viewEmployee", "viewAdminLogin", "viewAdmin"];
 function showView(name) {
   if (name === "viewAdminLogin" && typeof showAdminBioButton === "function") showAdminBioButton();
+  if (name === "viewAdmin" && typeof renderDiag === "function") renderDiag();
   VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
   $("btnLogout").classList.toggle("hidden", name === "viewLogin" || name === "viewAdminLogin");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1151,6 +1152,41 @@ function showRenewNotice(note) {
 }
 
 
+
+
+/* --------------------------------------------------------------- تشخيص */
+/* سطر صغير في اللوحة بيقول التطبيق شايف إيه بالظبط. مافيش فيه أي بيانات حساسة،
+   والغرض منه إننا نعرف من شاشة الموبايل نفسه إحنا على أي إصدار وإيه اللي ناقص. */
+const ML_BUILD = (function () {
+  try {
+    const tags = Array.prototype.slice.call(document.scripts || []);
+    for (let i = 0; i < tags.length; i++) {
+      const m = /app\.js\?v=(\d+)/.exec(tags[i].src || "");
+      if (m) return m[1];
+    }
+  } catch (e) {}
+  return "?";
+})();
+
+function renderDiag() {
+  const el = $("adminDiag");
+  if (!el) return;
+  const pkc = (typeof window.PublicKeyCredential !== "undefined") ? "نعم" : "لا";
+  const credCreate = (navigator.credentials && navigator.credentials.create) ? "نعم" : "لا";
+  const platform = (BIO_SUPPORTED ? "مدعومة" : "غير مدعومة");
+  let mine = null;
+  try { mine = (state.admins || []).find((a) => state.me && a.name === state.me.name) || null; } catch (e) {}
+  const bio = mine ? (mine.biometric ? "مسجلة" : "غير مسجلة") : "غير معروف";
+  const me = state.me && state.me.name ? state.me.name : "—";
+  const secure = (window.isSecureContext ? "نعم" : "لا");
+  el.textContent = "تشخيص · الملف " + ML_BUILD +
+    " · المنصة " + platform +
+    " · بصمة المسؤول " + bio +
+    " · PKC " + pkc + "/" + credCreate +
+    " · آمن " + secure +
+    " · " + location.hostname +
+    " · " + me;
+}
 
 /* --------------------------------------------------------------- بصمة الموبايل للمسؤول */
 /* الاعتماد مربوط باسم المسؤول، ومفصول تماماً عن اعتمادات الموظفين.
@@ -2105,11 +2141,13 @@ async function loadAdminSide() {
       state.isPrimary = !!(a.me && a.me.primary);
       state.me = a.me || null;
       showAdminBioCard();
+      renderDiag();
     }
     if (act && act.status === "ok") { state.activity = act; state.activitySig = JSON.stringify(act); }
     if (log && log.status === "ok") state.log = log.entries || [];
   } catch (err) {}
   renderAdmin();
+  renderDiag();
 }
 
 function adminResultText(data, okText) {

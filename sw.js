@@ -1,6 +1,6 @@
 importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');
-const CACHE = 'metro-leaves-v9';
-const ASSETS = ['./', './index.html', './styles.css?v=29', './app.js?v=48', './manifest.json', './icon-192.png', './icon-512.png', './logo_metro_leaves.jpg'];
+const CACHE = 'metro-leaves-v10';
+const ASSETS = ['./', './index.html', './styles.css?v=29', './app.js?v=49', './manifest.json', './icon-192.png', './icon-512.png', './logo_metro_leaves.jpg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
