@@ -450,7 +450,7 @@ const state = {
   query: "",
   pendingId: null,
   pendingMobile: "",
-  adminCode: "",
+  adminCode: readAdminCode(),
   openPerson: null,
   inflight: false,
   changes: null,
@@ -504,7 +504,14 @@ async function api(payload) {
     const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(payload), signal: controller.signal });
     if (!res.ok) throw Object.assign(new Error("http"), { kind: "server" });
     const text = await res.text();
-    try { return JSON.parse(text); } catch (e) { throw Object.assign(new Error("parse"), { kind: "server" }); }
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw Object.assign(new Error("parse"), { kind: "server" }); }
+    // أي إجراء إداري يرجّع wrong_admin معناه الكود خلص أو اتغير: نرجّعه لشاشة الدخول
+    if (data && data.status === "wrong_admin" && String((payload && payload.action) || "").indexOf("admin_") === 0) {
+      adminSessionExpired();
+      throw Object.assign(new Error("wrong_admin"), { kind: "wrong_admin" });
+    }
+    return data;
   } catch (err) {
     if (err.kind) throw err;
     if (err.name === "AbortError") throw Object.assign(new Error("slow"), { kind: "slow" });
@@ -513,7 +520,33 @@ async function api(payload) {
     clearTimeout(timer);
   }
 }
-const errorText = (err) => (err && err.kind === "slow" ? t("errSlow") : err && err.kind === "network" ? t("errNetwork") : t("errServer"));
+const errorText = (err) => {
+  if (err && err.kind === "wrong_admin") return t("errAdminPass");
+  return err && err.kind === "slow" ? t("errSlow") : err && err.kind === "network" ? t("errNetwork") : t("errServer");
+};
+
+/* كود المسؤول محفوظ للجلسة فقط (sessionStorage): الريفرش أو قتل المهمة في أندرويد
+   ما يخليش المستخدم يعيد كتابته، وأول ما يتقفل التاب بيروح لوحده. */
+const ADMIN_SESSION_KEY = "ml_admin_code";
+function readAdminCode() {
+  try { return sessionStorage.getItem(ADMIN_SESSION_KEY) || ""; } catch (e) { return ""; }
+}
+function saveAdminCode(code) {
+  try {
+    if (code) sessionStorage.setItem(ADMIN_SESSION_KEY, code);
+    else sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch (e) {}
+}
+function adminSessionExpired() {
+  saveAdminCode("");
+  state.adminCode = "";
+  stopFeed();
+  state.adminEmployees = []; state.admins = []; state.activity = null; state.log = [];
+  state.isPrimary = false; state.openPerson = null;
+  alertBox("adminAlert", null);
+  showView("viewAdminLogin");
+  alertBox("adminLoginAlert", "error", t("errAdminPass"));
+}
 
 /* --------------------------------------------------------------- واجهة */
 function setText(id, value) { const el = $(id); if (el) el.textContent = value; }
@@ -781,6 +814,7 @@ async function doAdminLogin(e) {
     const data = await api({ action: "admin_list", adminCode });
     if (data.status === "wrong_admin") { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
     state.adminCode = adminCode;
+    saveAdminCode(adminCode);
     state.adminEmployees = data.employees || [];
     showView("viewAdmin");
     $("adminPass").value = "";
@@ -795,6 +829,23 @@ async function doAdminLogin(e) {
     setBusy(btn, false);
   }
 }
+/* رجوع التاب بعد ريفرش أو قتل أندرويد: نجرب الكود المحفوظ، ولو مرفوض api بترجّعنا للدخول */
+async function restoreAdminSession() {
+  if (!state.adminCode) return;
+  $("adminList").innerHTML = skeleton(3);
+  try {
+    const data = await api({ action: "admin_list", adminCode: state.adminCode });
+    if (!data || data.status !== "ok") return;
+    state.adminEmployees = data.employees || [];
+    showView("viewAdmin");
+    renderAdmin();
+    await loadAdminSide();
+    loadMonth(state.month);
+    startFeed();
+    syncPush();
+  } catch (err) {}
+}
+
 function renewSoon(emp) { return typeof emp.renewalInDays === "number" && emp.renewalInDays >= 0 && emp.renewalInDays <= 30; }
 function visibleEmployees() {
   let list = state.adminEmployees.slice();
@@ -1483,7 +1534,7 @@ function bind() {
   $("btnLogout").addEventListener("click", () => {
     state.employee = null; state.adminEmployees = []; state.openPerson = null; state.adminCode = ""; state.push = { status: "idle", subId: "", busy: false, error: "" };
     state.changes = null; state.noticeDismissed = false; alertBox("changeNotice", null); $("changeNotice").innerHTML = "";
-    stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
+    saveAdminCode(""); stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
     $("lockupTitle").textContent = t("appName"); $("lockupMeta").innerHTML = "";
     alertBox("employeeAlert", null); alertBox("adminAlert", null);
     showView("viewLogin");
@@ -1516,4 +1567,5 @@ applyTheme();
 applyLang();
 bind();
 installPrompt();
+if (state.adminCode) restoreAdminSession();
 if ("serviceWorker" in navigator && !location.pathname.includes("/preview/")) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
