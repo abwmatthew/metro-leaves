@@ -525,3 +525,28 @@ body.has-install main { padding-bottom: 96px; }
 .renew-auto .ra-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .renew-auto .ra-list li { display: flex; gap: 8px; align-items: baseline; }
 .renew-auto .ra-note { margin: 8px 0 0; font-size: var(--fs-sm); opacity: .85; }
+
+/* كشف للطباعة: مخفي على الشاشة، وظاهر لوحده في الطباعة */
+.print-area { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body { background: #fff !important; }
+  body > *:not(.print-area) { display: none !important; }
+  .print-area { display: block !important; color: #000; background: #fff; }
+  .print-area .sheet { font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif; color: #000; }
+  .sh-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px; }
+  .sh-org { margin: 0; font-size: 10pt; }
+  .sh-head h1 { margin: 2px 0 0; font-size: 16pt; }
+  .sh-month { text-align: left; font-size: 11pt; }
+  .sh-month b { display: block; font-size: 13pt; }
+  .print-area table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; }
+  .sh-kv th, .sh-kv td { border: 1px solid #999; padding: 6px 8px; font-size: 11pt; text-align: right; }
+  .sh-kv th { background: #eee; width: 22%; font-weight: 600; }
+  .sh-table th, .sh-table td { border: 1px solid #999; padding: 5px 7px; font-size: 10.5pt; text-align: right; }
+  .sh-table thead th { background: #eee; }
+  .print-area .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .print-area h2 { font-size: 12pt; margin: 14px 0 4px; }
+  .print-area h2 small { font-weight: 400; font-size: 10pt; }
+  .print-area .empty { text-align: center; color: #444; }
+  .sh-foot { display: flex; justify-content: space-between; border-top: 1px solid #999; padding-top: 6px; margin-top: 16px; font-size: 9pt; color: #333; }
+}

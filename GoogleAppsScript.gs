@@ -656,11 +656,15 @@ function adminMonth(who, req) {
     if (m !== month) continue;
     var id = digitsOnly(r[2]);
     if (!id) continue;
-    if (!map[id]) { map[id] = { id: id, name: cellText(r[3]), types: [], taken: 0, recorded: 0, notes: [] }; order.push(id); }
+    if (!map[id]) { map[id] = { id: id, name: cellText(r[3]), types: [], taken: 0, recorded: 0, notes: [], moves: [] }; order.push(id); }
     var type = cellText(r[4]);
     var nDays = Number(latinDigits(cellText(r[5]))) || 0;
     var nUsed = Number(latinDigits(cellText(r[6]))) || 0;
     var cause = cellText(r[7]);
+    map[id].moves.push({
+      at: stampText(r[0]), type: type, days: nDays, used: nUsed, cause: cause,
+      by: cellText(r[8]), note: cellText(r[10])
+    });
     if (cause === NOTE_CAUSE) {
       map[id].notes.push({ type: type, days: nDays, note: cellText(r[10]) });
     } else {

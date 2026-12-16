@@ -132,6 +132,29 @@ const I18N = {
     renewAutoToday: "النهارده",
     renewAutoTomorrow: "بكرة",
     renewAutoNote: "الرصيد هيتحوّل لوحده في تاريخ التجديد، من غير أي إجراء منك.",
+    stmtBtn: "كشف",
+    stmtTitle: "كشف رصيد الإجازات",
+    stmtPerson: "الاسم",
+    stmtBadgeNo: "رقم البصمة",
+    stmtContract: "نوع التعاقد",
+    stmtRenewal: "تاريخ التجديد",
+    stmtMonth: "الشهر",
+    stmtTypesTitle: "أرصدة الأنواع",
+    stmtType: "النوع",
+    stmtEntitled: "المستحق",
+    stmtUsed: "المستهلك",
+    stmtRemaining: "المتبقي",
+    stmtMovesTitle: "حركات الشهر",
+    stmtWhen: "الوقت",
+    stmtDays: "الأيام",
+    stmtCause: "السبب",
+    stmtBy: "بواسطة",
+    stmtNote: "البيان",
+    stmtNoMoves: "مافيش حركات على الرصيد في الشهر ده.",
+    stmtTaken: "المأخوذ في الشهر",
+    stmtPrint: "طباعة / PDF",
+    stmtClose: "إغلاق",
+    stmtPrinted: "طُبع في",
     loading: "جارٍ التحميل…",
     working: "جارٍ التنفيذ…",
     results: (n) => `${fmtNum(n)} ${arPlural(n, { zero: "موظف", one: "موظف", two: "موظفان", few: "موظفين", many: "موظفًا" })}`,
@@ -305,6 +328,29 @@ const I18N = {
     renewAutoToday: "today",
     renewAutoTomorrow: "tomorrow",
     renewAutoNote: "The balance rolls over on its own on the renewal date, with nothing to press.",
+    stmtBtn: "Statement",
+    stmtTitle: "Leave balance statement",
+    stmtPerson: "Name",
+    stmtBadgeNo: "Badge no.",
+    stmtContract: "Contract",
+    stmtRenewal: "Renewal date",
+    stmtMonth: "Month",
+    stmtTypesTitle: "Type balances",
+    stmtType: "Type",
+    stmtEntitled: "Entitled",
+    stmtUsed: "Used",
+    stmtRemaining: "Remaining",
+    stmtMovesTitle: "This month's movements",
+    stmtWhen: "When",
+    stmtDays: "Days",
+    stmtCause: "Cause",
+    stmtBy: "By",
+    stmtNote: "Note",
+    stmtNoMoves: "No balance movements this month.",
+    stmtTaken: "Taken this month",
+    stmtPrint: "Print / PDF",
+    stmtClose: "Close",
+    stmtPrinted: "Printed",
     loading: "Loading…",
     working: "Working…",
     results: (n) => `${n} employees`,
@@ -938,6 +984,7 @@ function personCard(emp) {
       <div class="inline-host" id="inline-${esc(emp.id)}"></div>
       <div class="contact" style="margin-top:12px">
         ${emp.locked ? `<button class="btn btn-sm btn-primary" data-act="unlock" data-id="${esc(emp.id)}">${t("unlockBtn")}</button>` : ""}
+        <button class="btn btn-sm btn-ghost" data-act="statement" data-id="${esc(emp.id)}">${t("stmtBtn")}</button>
         <button class="btn btn-sm btn-ghost" data-act="pass" data-id="${esc(emp.id)}">${t("changePass")}</button>
         <button class="btn btn-sm ${emp.blocked ? "btn-ghost" : "btn-primary"}" data-act="block" data-id="${esc(emp.id)}">${emp.blocked ? t("unblock") : t("block")}</button>
         ${state.isPrimary ? `<button class="btn btn-sm btn-danger" data-act="delete" data-id="${esc(emp.id)}">${t("deleteBtn")}</button>` : ""}
@@ -1189,6 +1236,7 @@ async function adminAct(act, id, extra, mode) {
     });
     return;
   }
+  if (act === "statement") { await openStatement(emp); return; }
   if (act === "delete") {
     if (!state.isPrimary) { alertBox("adminAlert", "error", t("errNotAllowed")); return; }
     if (!window.confirm(t("confirmDelete", emp.name))) return;
@@ -1211,6 +1259,69 @@ async function adminAct(act, id, extra, mode) {
     } catch (err) { alertBox("adminAlert", "error", errorText(err)); }
   }
 }
+/* --------------------------------------------------------------- كشف للطباعة */
+function stmtArea() {
+  let area = $("printArea");
+  if (!area) {
+    area = document.createElement("div");
+    area.id = "printArea";
+    area.className = "print-area";
+    document.body.appendChild(area);
+  }
+  return area;
+}
+async function openStatement(emp) {
+  if (!state.monthData || state.monthData.month !== state.month) await loadMonth(state.month);
+  const data = state.monthData || { employees: [] };
+  const row = (data.employees || []).find((e) => String(e.id) === String(emp.id)) || { types: [], moves: [], notes: [], taken: 0 };
+  const moves = (row.moves || []).slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const types = (emp.leaves || []).map((l) => `<tr>
+      <td>${esc(l.type || "")}</td>
+      <td class="n">${esc(l.total === "" ? "—" : fmtNum(l.total))}</td>
+      <td class="n">${esc(l.used === "" ? "—" : fmtNum(l.used))}</td>
+      <td class="n">${esc(l.remaining === "" ? "—" : fmtNum(l.remaining))}</td>
+    </tr>`).join("");
+  const moveRows = moves.length
+    ? moves.map((m) => `<tr>
+        <td class="n">${esc(m.at || "")}</td>
+        <td>${esc(m.type || "")}</td>
+        <td class="n">${esc(fmtNum(m.days))}</td>
+        <td class="n">${esc(fmtNum(m.used))}</td>
+        <td>${esc(m.cause || "")}</td>
+        <td>${esc(m.by || "")}</td>
+        <td>${esc(m.note || "")}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="7" class="empty">${esc(t("stmtNoMoves"))}</td></tr>`;
+  const now = new Date();
+  const printed = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const area = stmtArea();
+  area.innerHTML = `<div class="sheet" dir="rtl">
+    <header class="sh-head">
+      <div>
+        <p class="sh-org">${esc(t("org"))}</p>
+        <h1>${esc(t("stmtTitle"))}</h1>
+      </div>
+      <div class="sh-month"><span>${esc(t("stmtMonth"))}</span><b>${esc(monthLabel(state.month))}</b></div>
+    </header>
+    <table class="sh-kv">
+      <tr><th>${esc(t("stmtPerson"))}</th><td>${esc(emp.name)}</td><th>${esc(t("stmtBadgeNo"))}</th><td class="n">${esc(fmtNum(emp.id))}</td></tr>
+      <tr><th>${esc(t("stmtContract"))}</th><td>${esc(emp.contractType || "—")}</td><th>${esc(t("stmtRenewal"))}</th><td class="n">${esc(emp.renewalDate ? fmtDate(emp.renewalDate) : "—")}</td></tr>
+    </table>
+    <h2>${esc(t("stmtTypesTitle"))}</h2>
+    <table class="sh-table">
+      <thead><tr><th>${esc(t("stmtType"))}</th><th>${esc(t("stmtEntitled"))}</th><th>${esc(t("stmtUsed"))}</th><th>${esc(t("stmtRemaining"))}</th></tr></thead>
+      <tbody>${types}</tbody>
+    </table>
+    <h2>${esc(t("stmtMovesTitle"))} <small>(${esc(t("stmtTaken"))}: <span class="n">${esc(fmtNum(row.taken || 0))}</span>)</small></h2>
+    <table class="sh-table sh-moves">
+      <thead><tr><th>${esc(t("stmtWhen"))}</th><th>${esc(t("stmtType"))}</th><th>${esc(t("stmtDays"))}</th><th>${esc(t("stmtUsed"))}</th><th>${esc(t("stmtCause"))}</th><th>${esc(t("stmtBy"))}</th><th>${esc(t("stmtNote"))}</th></tr></thead>
+      <tbody>${moveRows}</tbody>
+    </table>
+    <footer class="sh-foot"><span>${esc(t("stmtPrinted"))} ${esc(printed)}</span><span>${esc(t("appName"))} — ${esc(t("orgShort"))}</span></footer>
+  </div>`;
+  setTimeout(() => window.print(), 80);
+}
+
 /* --------------------------------------------------------------- لوحة اليوم والمسؤولون */
 /* نموذج داخل الصفحة بدل نافذة المتصفح: الحفظ والإلغاء في مكانهما */
 function inlineForm(host, opts) {
