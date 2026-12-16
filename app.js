@@ -45,19 +45,22 @@ const I18N = {
     eyebrow: "نظام الاستعلام الذاتي",
     appName: "رصيد الإجازات",
     loginTitle: "تسجيل الدخول",
-    identifierLabel: "رقم البصمة أو رقم الموبايل",
-    identifierHint: "اكتب رقم البصمة أو رقم الموبايل المسجل عند الإدارة.",
-    mobileLabel: "رقم الموبايل المسجل",
-    mobileHint: "مطلوب في أول دخول فقط، مع رقم البصمة. في الدخول العادي اتركه فارغاً.",
-    passwordLabel: "الكود السري",
-    passwordHint: "اتركه فارغاً في أول دخول، وسيُطلب منك إنشاء كود خاص بك.",
+    identifierLabel: "رقم البصمة أو رقم التليفون",
+    identifierHint: "اكتب رقم البصمة، أو رقم التليفون اللي سجلته أول مرة.",
+    mobileLabel: "رقم التليفون",
+    mobileHint: "رقمك اللي هيتسجل معاك، وتقدر تدخل بيه بعد كده.",
+    passwordLabel: "الرقم السري",
+    passwordHint: "الرقم السري بتاعك.",
+    createPassLabel: "إنشاء رقم سري",
+    createPassHint: "٤ خانات على الأقل، حروف أو أرقام. احتفظ بيه، فهو مفتاحك في كل مرة.",
+    identifierHintFirst: "رقم بصمتك زي ما هو مكتوب.",
+    firstEntryNote: (name) => (name ? `أهلاً ${name}. دي أول مرة تدخل: اختار رقم سري، واكتب رقم تليفونك، وبعد كده تدخل بالبصمة أو بالتليفون.` : "دي أول مرة تدخل: اختار رقم سري، واكتب رقم تليفونك، وبعد كده تدخل بالبصمة أو بالتليفون."),
+    savePassBtn: "حفظ الرقم السري والدخول",
     loginBtn: "دخول",
     adminLink: "دخول مسؤول النظام",
-    setupTitle: "إنشاء كود سري",
-    newPassLabel: "الكود السري الجديد",
+    newPassLabel: "الرقم السري",
     newPassHint: "٤ خانات على الأقل، حروف أو أرقام. احتفظ به، فهو مفتاحك في كل مرة.",
-    confirmPassLabel: "تأكيد الكود",
-    setupBtn: "حفظ الكود والدخول",
+    confirmPassLabel: "تأكيد الرقم السري",
     cancel: "إلغاء",
     back: "رجوع",
     detailsTitle: "بيانات الحساب",
@@ -108,7 +111,15 @@ const I18N = {
     errWeakAdmin: "كود المسؤول لازم ٦ خانات على الأقل.",
     errMismatch: "الكود وتأكيده غير متطابقين. أعد كتابتهما بنفس الصيغة.",
     errAlreadySet: "هذا الحساب له كود بالفعل. سجّل الدخول بالكود الحالي، أو اطلب من الإدارة تصفيره.",
-    errEmpty: "اكتب رقم البصمة أو الموبايل أولاً.",
+    errEmpty: "اكتب رقم البصمة أو رقم التليفون أولاً.",
+    errMobileNeeded: "اكتب رقم تليفونك أول مرة، وهو اللي هتستخدمه في الدخول بعد كده.",
+    errMobileTaken: "الرقم ده مسجل لبصمة تانية. لو هو رقمك، كلّم الإدارة تصححه.",
+    errMobileBad: "رقم التليفون مش مظبوط. اكتبه أرقام بس، زي 01xxxxxxxxx.",
+    mobileFixBtn: "تصحيح التليفون",
+    mobileFixLabel: (name) => `رقم تليفون ${name}`,
+    mobileFixHint: "اكتب الرقم الصح، أو سِيبه فاضي وامسحه. لو مسحته، الموظف هيسجله من جديد في أول دخول.",
+    okMobileChanged: (name) => `اتسجل رقم تليفون جديد لـ ${name}.`,
+    okMobileCleared: (name) => `اتمسح رقم تليفون ${name}. هيسجله من جديد في أول دخول.`,
     errNetwork: "تعذّر الوصول للخادم. تأكد من اتصال الإنترنت ثم أعد المحاولة.",
     errSlow: "الخادم بطيء في الرد الآن. انتظر لحظة ثم اضغط دخول مرة أخرى.",
     errServer: "حدث خطأ في الخادم ولم يتم تنفيذ الطلب. جرّب مرة أخرى، وإذا تكرر كلّم المسؤول.",
@@ -267,19 +278,22 @@ const I18N = {
     eyebrow: "Self-service portal",
     appName: "Leave balance",
     loginTitle: "Sign in",
-    identifierLabel: "Fingerprint number or mobile number",
-    identifierHint: "Enter the fingerprint number or the mobile number registered with the administration.",
-    mobileLabel: "Registered mobile number",
-    mobileHint: "Needed on first entry only, together with the fingerprint number. Leave it empty for a normal sign-in.",
-    passwordLabel: "Secret code",
-    passwordHint: "Leave it empty on first sign-in and you will be asked to create your own code.",
+    identifierLabel: "Fingerprint number or phone number",
+    identifierHint: "Enter the fingerprint number, or the phone number you registered on your first entry.",
+    mobileLabel: "Phone number",
+    mobileHint: "Your number, saved with your account so you can sign in with it later.",
+    passwordLabel: "Secret number",
+    passwordHint: "Your secret number.",
+    createPassLabel: "Create a secret number",
+    createPassHint: "At least 4 characters, letters or numbers. Keep it, it is your key every time.",
+    identifierHintFirst: "Your fingerprint number, as written.",
+    firstEntryNote: (name) => (name ? `Welcome ${name}. This is your first entry: choose a secret number and enter your phone number, then sign in with the fingerprint or the phone.` : "This is your first entry: choose a secret number and enter your phone number, then sign in with the fingerprint or the phone."),
+    savePassBtn: "Save the number and sign in",
     loginBtn: "Sign in",
     adminLink: "Administrator sign-in",
-    setupTitle: "Create your secret code",
-    newPassLabel: "New secret code",
+    newPassLabel: "Secret number",
     newPassHint: "At least 4 characters, letters or numbers. Keep it, it is your key every time.",
-    confirmPassLabel: "Confirm the code",
-    setupBtn: "Save the code and sign in",
+    confirmPassLabel: "Confirm the secret number",
     cancel: "Cancel",
     back: "Back",
     detailsTitle: "Account details",
@@ -330,7 +344,15 @@ const I18N = {
     errWeakAdmin: "The admin code must be at least 6 characters.",
     errMismatch: "The code and its confirmation do not match. Type both again.",
     errAlreadySet: "This account already has a code. Sign in with it, or ask the administration to reset it.",
-    errEmpty: "Enter the fingerprint or mobile number first.",
+    errEmpty: "Enter the fingerprint or phone number first.",
+    errMobileNeeded: "Enter your phone number. It is saved with your account and used to sign in later.",
+    errMobileTaken: "That number is registered to another fingerprint. If it is yours, ask the administration to correct it.",
+    errMobileBad: "That phone number does not look right. Use digits only, like 01xxxxxxxxx.",
+    mobileFixBtn: "Fix the number",
+    mobileFixLabel: (name) => `${name}'s phone number`,
+    mobileFixHint: "Type the correct number, or leave it empty to clear it. If you clear it, they will register a new one on their next first entry.",
+    okMobileChanged: (name) => `${name}'s phone number was updated.`,
+    okMobileCleared: (name) => `${name}'s phone number was cleared. They will register a new one on their next first entry.`,
     errNetwork: "Cannot reach the server. Check your connection and try again.",
     errSlow: "The server is slow right now. Wait a moment and press sign in again.",
     errServer: "The server could not complete the request. Try again, and tell the administrator if it repeats.",
@@ -562,8 +584,7 @@ const state = {
   filter: "all",
   sortLow: false,
   query: "",
-  pendingId: null,
-  pendingMobile: "",
+  firstEntry: null,
   adminCode: readAdminCode(),
   token: "",
   openPerson: null,
@@ -608,7 +629,7 @@ function applyLang() {
   if (search) search.placeholder = t("searchPlaceholder");
   if (state.employee) renderEmployee();
   if (state.adminEmployees.length) renderAdmin();
-  if (state.pendingId) showView("viewSetup");
+  if (state.firstEntry) setFirstEntryMode(true);
 }
 
 /* --------------------------------------------------------------- الشبكة */
@@ -664,10 +685,10 @@ function adminSessionExpired() {
 
 /* --------------------------------------------------------------- واجهة */
 function setText(id, value) { const el = $(id); if (el) el.textContent = value; }
-const VIEWS = ["viewLogin", "viewSetup", "viewEmployee", "viewAdminLogin", "viewAdmin"];
+const VIEWS = ["viewLogin", "viewEmployee", "viewAdminLogin", "viewAdmin"];
 function showView(name) {
   VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== name));
-  $("btnLogout").classList.toggle("hidden", name === "viewLogin" || name === "viewAdminLogin" || name === "viewSetup");
+  $("btnLogout").classList.toggle("hidden", name === "viewLogin" || name === "viewAdminLogin");
   window.scrollTo({ top: 0, behavior: "smooth" });
   const firstInput = $(name) && $(name).querySelector("input");
   if (firstInput && window.matchMedia("(min-width: 700px)").matches) setTimeout(() => firstInput.focus(), 60);
@@ -851,58 +872,106 @@ const audio = {
 };
 
 /* --------------------------------------------------------------- الدخول */
+/* أول دخول: البصمة بتربط الموبايل بالحساب، والرقم السري بيتعمل هنا */
+function setFirstEntryMode(on) {
+  const label = $("passwordLabel");
+  if (label) {
+    label.textContent = t(on ? "createPassLabel" : "passwordLabel");
+    label.setAttribute("data-i18n", on ? "createPassLabel" : "passwordLabel");
+  }
+  const hint = $("passwordHint");
+  if (hint) {
+    hint.textContent = t(on ? "createPassHint" : "passwordHint");
+    hint.setAttribute("data-i18n", on ? "createPassHint" : "passwordHint");
+  }
+  const idHint = $("identifierHint");
+  if (idHint) {
+    idHint.textContent = t(on ? "identifierHintFirst" : "identifierHint");
+    idHint.setAttribute("data-i18n", on ? "identifierHintFirst" : "identifierHint");
+  }
+  const btn = $("loginSubmit");
+  if (btn) {
+    btn.textContent = t(on ? "savePassBtn" : "loginBtn");
+    btn.setAttribute("data-i18n", on ? "savePassBtn" : "loginBtn");
+  }
+  const note = $("firstEntryNote");
+  if (note) note.textContent = on ? t("firstEntryNote", (state.firstEntry && state.firstEntry.name) || "") : "";
+  if ($("identifier")) $("identifier").readOnly = !!on;
+  $("mobileField").classList.toggle("hidden", !on);
+  $("confirmField").classList.toggle("hidden", !on);
+  $("loginCancel").classList.toggle("hidden", !on);
+  note && note.classList.toggle("hidden", !on);
+}
+function enterFirstEntry(id, name) {
+  state.firstEntry = { id: id, name: name || "" };
+  $("password").value = "";
+  $("confirmPass").value = "";
+  $("loginMobile").value = "";
+  alertBox("loginAlert", null);
+  setFirstEntryMode(true);
+  $("password").focus();
+}
+function exitFirstEntry() {
+  state.firstEntry = null;
+  $("password").value = "";
+  $("confirmPass").value = "";
+  $("loginMobile").value = "";
+  setFirstEntryMode(false);
+}
 async function doLogin(e) {
   e.preventDefault();
   audio.unlock();
   alertBox("loginAlert", null);
   const identifier = $("identifier").value.trim();
-  const mobile = $("loginMobile").value.trim();
   const password = $("password").value.trim();
   if (!identifier) { alertBox("loginAlert", "error", t("errEmpty")); $("identifier").focus(); return; }
   const btn = $("loginSubmit");
+
+  if (state.firstEntry) {
+    const mobile = $("loginMobile").value.trim();
+    const confirm = $("confirmPass").value.trim();
+    if (!mobile) { alertBox("loginAlert", "error", t("errMobileNeeded")); $("loginMobile").focus(); return; }
+    if (password.length < 4) { alertBox("loginAlert", "error", t("errWeak")); $("password").focus(); return; }
+    if (password !== confirm) { alertBox("loginAlert", "error", t("errMismatch")); $("confirmPass").focus(); return; }
+    setBusy(btn, true);
+    try {
+      const data = await api({ action: "set_password", id: state.firstEntry.id, mobile, newPassword: password });
+      if (data.status === "ok") {
+        exitFirstEntry();
+        state.token = data.token || "";
+        state.renewNotice = data.renewNotice || null;
+        enterEmployee(data.employee, t("okSaved"), data.changes);
+        return;
+      }
+      if (data.status === "mobile_taken") alertBox("loginAlert", "error", t("errMobileTaken"));
+      else if (data.status === "bad_mobile") alertBox("loginAlert", "error", t("errMobileBad"));
+      else if (data.status === "locked") alertBox("loginAlert", "error", t("errLocked"));
+      else if (data.status === "blocked") alertBox("loginAlert", "error", t("errBlocked"));
+      else if (data.status === "weak_password") alertBox("loginAlert", "error", t("errWeak"));
+      else if (data.status === "already_set") { exitFirstEntry(); alertBox("loginAlert", "error", t("errAlreadySet")); }
+      else if (data.status === "busy") alertBox("loginAlert", "error", t("errSlow"));
+      else alertBox("loginAlert", "error", t("errFirstEntry"));
+    } catch (err) {
+      alertBox("loginAlert", "error", errorText(err));
+    } finally {
+      setBusy(btn, false);
+    }
+    return;
+  }
+
   setBusy(btn, true);
   try {
-    const data = await api({ action: "login", id: identifier, password, mobile });
+    const data = await api({ action: "login", id: identifier, password });
     if (data.status === "ok") { state.token = data.token || ""; state.renewNotice = data.renewNotice || null; enterEmployee(data.employee, null, data.changes); return; }
-    if (data.status === "setup_required") {
-      state.pendingId = identifier;
-      state.pendingMobile = mobile;
-      $("setupWelcome").textContent = `${data.name || ""}`;
-      alertBox("setupAlert", "info", t("newPassHint"));
-      showView("viewSetup");
-      return;
-    }
+    if (data.status === "setup_required") { enterFirstEntry(identifier, data.name); return; }
     if (data.status === "locked") alertBox("loginAlert", "error", t("errLocked"));
     else if (data.status === "blocked") alertBox("loginAlert", "error", t("errBlocked"));
     else if (data.status === "not_found") alertBox("loginAlert", "error", t("errNotFound"));
     else if (data.status === "wrong_password") alertBox("loginAlert", "error", password ? t("errWrong") : t("errFirstEntry"));
+    else if (data.status === "busy") alertBox("loginAlert", "error", t("errSlow"));
     else alertBox("loginAlert", "error", t("errServer"));
   } catch (err) {
     alertBox("loginAlert", "error", errorText(err));
-  } finally {
-    setBusy(btn, false);
-  }
-}
-async function doSetup(e) {
-  e.preventDefault();
-  alertBox("setupAlert", null);
-  const p1 = $("newPass").value.trim();
-  const p2 = $("confirmPass").value.trim();
-  if (p1.length < 4) { alertBox("setupAlert", "error", t("errWeak")); return; }
-  if (p1 !== p2) { alertBox("setupAlert", "error", t("errMismatch")); return; }
-  const btn = $("setupSubmit");
-  setBusy(btn, true);
-  try {
-    const data = await api({ action: "set_password", id: state.pendingId, mobile: state.pendingMobile, newPassword: p1 });
-    if (data.status === "ok") { state.pendingId = null; state.pendingMobile = ""; state.token = data.token || ""; state.renewNotice = data.renewNotice || null; enterEmployee(data.employee, t("okSaved"), data.changes); return; }
-    if (data.status === "locked") alertBox("setupAlert", "error", t("errLocked"));
-    else if (data.status === "wrong_password") alertBox("setupAlert", "error", t("errFirstEntry"));
-    else if (data.status === "already_set") alertBox("setupAlert", "error", t("errAlreadySet"));
-    else if (data.status === "weak_password") alertBox("setupAlert", "error", t("errWeak"));
-    else if (data.status === "blocked") alertBox("setupAlert", "error", t("errBlocked"));
-    else alertBox("setupAlert", "error", t("errServer"));
-  } catch (err) {
-    alertBox("setupAlert", "error", errorText(err));
   } finally {
     setBusy(btn, false);
   }
@@ -1034,6 +1103,8 @@ function enterEmployee(emp, message, changes) {
   showEmpPush(emp);
   if (message) alertBox("employeeAlert", "ok", message);
   $("identifier").value = ""; $("password").value = ""; if ($("loginMobile")) $("loginMobile").value = "";
+  if ($("confirmPass")) $("confirmPass").value = "";
+  if (state.firstEntry) exitFirstEntry();
 }
 
 /* --------------------------------------------------------------- الإدارة */
@@ -1105,8 +1176,8 @@ function heroNumber(emp) {
 function statusPill(emp) {
   if (emp.locked) return `<span class="status locked">${t("statusLocked")}</span>`;
   if (emp.blocked) return `<span class="status blocked">${t("statusBlocked")}</span>`;
-  if (!emp.mobile) return `<span class="status new">${t("statusNoMobile")}</span>`;
-  return emp.hasPassword ? `<span class="status ok">${t("statusActive")}</span>` : `<span class="status new">${t("statusNew")}</span>`;
+  if (!emp.hasPassword) return `<span class="status new">${t("statusNew")}</span>`;
+  return `<span class="status ok">${t("statusActive")}</span>`;
 }
 const BADGE_COLORS = {
   gold: "badge-gold", "ذهبي": "badge-gold", "ذهبية": "badge-gold",
@@ -1166,6 +1237,7 @@ function personCard(emp) {
         ${emp.locked ? `<button class="btn btn-sm btn-primary" data-act="unlock" data-id="${esc(emp.id)}">${t("unlockBtn")}</button>` : ""}
         <button class="btn btn-sm btn-ghost" data-act="statement" data-id="${esc(emp.id)}">${t("stmtBtn")}</button>
         <button class="btn btn-sm btn-ghost" data-act="pass" data-id="${esc(emp.id)}">${t("changePass")}</button>
+        <button class="btn btn-sm btn-ghost" data-act="mobile" data-id="${esc(emp.id)}">${t("mobileFixBtn")}</button>
         <button class="btn btn-sm ${emp.blocked ? "btn-ghost" : "btn-primary"}" data-act="block" data-id="${esc(emp.id)}">${emp.blocked ? t("unblock") : t("block")}</button>
         ${state.isPrimary ? `<button class="btn btn-sm btn-danger" data-act="delete" data-id="${esc(emp.id)}">${t("deleteBtn")}</button>` : ""}
       </div>
@@ -1371,6 +1443,25 @@ async function adminAct(act, id, extra, mode) {
           if (data.status !== "ok") throw Object.assign(new Error("x"), { kind: "server" });
           await refreshAdmin();
           alertBox("adminAlert", "ok", value ? t("okPassChanged", emp.name) : t("okPassCleared", emp.name));
+        } catch (err) { alertBox("adminAlert", "error", errorText(err)); }
+      }
+    });
+    return;
+  }
+  if (act === "mobile") {
+    inlineForm($("inline-" + emp.id), {
+      label: t("mobileFixLabel", emp.name),
+      hint: t("mobileFixHint"),
+      fields: [{ type: "tel", dir: "ltr", inputmode: "tel", placeholder: "01xxxxxxxxx", value: emp.mobile || "", label: t("mobileLabel") }],
+      onOk: async (vals) => {
+        const value = String(vals[0] || "").trim();
+        try {
+          const data = await api({ action: "admin_set_mobile", id: emp.id, newMobile: value, adminCode: state.adminCode });
+          if (data.status === "mobile_taken") { alertBox("adminAlert", "error", t("errMobileTaken")); return; }
+          if (data.status === "bad_mobile") { alertBox("adminAlert", "error", t("errMobileBad")); return; }
+          if (data.status !== "ok") throw Object.assign(new Error("x"), { kind: "server" });
+          await refreshAdmin();
+          alertBox("adminAlert", "ok", value ? t("okMobileChanged", emp.name) : t("okMobileCleared", emp.name));
         } catch (err) { alertBox("adminAlert", "error", errorText(err)); }
       }
     });
@@ -1862,8 +1953,7 @@ document.addEventListener("visibilitychange", () => {
 /* --------------------------------------------------------------- التشغيل */
 function bind() {
   $("loginForm").addEventListener("submit", doLogin);
-  $("setupForm").addEventListener("submit", doSetup);
-  $("setupCancel").addEventListener("click", () => { state.pendingId = null; showView("viewLogin"); });
+  $("loginCancel").addEventListener("click", () => { exitFirstEntry(); alertBox("loginAlert", null); $("identifier").value = ""; $("identifier").readOnly = false; });
   $("toAdmin").addEventListener("click", () => { alertBox("adminLoginAlert", null); showView("viewAdminLogin"); });
   $("adminBack").addEventListener("click", () => showView("viewLogin"));
   $("adminLoginForm").addEventListener("submit", doAdminLogin);
