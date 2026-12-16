@@ -570,7 +570,7 @@ function ensureReminderTrigger() {
     for (var i = 0; i < tr.length; i++) {
       if (tr[i].getHandlerFunction() === 'empRenewalReminders') return false;
     }
-    ScriptApp.newTrigger('empRenewalReminders').timeBased().atHour(9).everyDays(1).create();
+    ScriptApp.newTrigger('empRenewalReminders').timeBased().atHour(20).everyDays(1).create();
     return true;
   } catch (e) { return false; }
 }

@@ -578,3 +578,6 @@ html[data-theme="dark"] .renew-soon .rs-hi { color: #f0c674; }
 .emp-push .ep-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .emp-push-note { margin: 0 0 12px; font-size: var(--fs-xs); color: var(--ink-3); text-align: center; }
 .emp-push-note.ok { color: #2e7d32; }
+
+/* سطر حقوق صغير تحت الشعار */
+.copyright { margin: 10px 0 0; text-align: center; font-size: 10.5px; letter-spacing: .2px; color: var(--ink-3); opacity: .7; }
