@@ -2187,6 +2187,12 @@ async function adminAdmAct(kind, name, active) {
         if (!vals[0]) return;
         if (String(vals[0]).trim().length < 6) { alertBox("adminAlert", "error", t("errWeakAdmin")); return; }
         const data = await api({ action: "admin_set_code", adminCode: state.adminCode, name: name, code: vals[0] });
+        // لو المسؤول غيّر كوده هو بنفسه: الجلسة لازم تكمّل بالكود الجديد فورًا،
+        // وإلا اللوحة تفضل تبعت القديم وكل نداء يفشل ويتحسب محاولة غلط
+        if (data.status === "ok" && state.me && state.me.name === name) {
+          state.adminCode = String(vals[0]).trim();
+          saveAdminCode(state.adminCode);
+        }
         const res = adminResultText(data, t("okAdminCode"));
         alertBox("adminAlert", res.kind, res.text);
         await loadAdminSide();
