@@ -1,12 +1,11 @@
 === FILE 6 of 6: manifest.json ===
-Deployed as front end v64.
+Deployed as front end v66.
 PWA manifest.
 
 Part of the metro-leaves source bundle, generated 2026-12-17 (Africa/Cairo).
-Deployed versions: front end v64, backend v24.
-Two values replaced in this copy: the support phone number is shown as 0000000000, and one employee name inside a comment reads «مثال».
+Deployed versions: front end v66, backend v25.
+One value replaced in this copy: the support phone number in the WhatsApp and call links in index.html is shown as 0000000000.
 ==============================================================================
-
 {
   "name": "رصيد الإجازات",
   "short_name": "رصيد الإجازات",
