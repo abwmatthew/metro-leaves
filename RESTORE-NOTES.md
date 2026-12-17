@@ -187,3 +187,15 @@ published, removed afterwards):
 Note for next time: the Apps Script editor cannot take a ~190 KB paste through the browser
 (it hung the tab twice). Set the Monaco model programmatically, then use the Save and
 Publish buttons; verify with `monaco.editor.getModels()[0].getValueLength()`.
+
+## Site v66 (backend unchanged at v25) — example badge changed, dead URL removed
+
+- The login field's example badge was the admin's real badge. It is now `3311`, in `index.html`
+  and in the old copy under `preview/`. No row and no badge in the Sheet was touched.
+- `tools/check-new-rows.py` no longer carries a hardcoded deployment URL: the old one pointed at
+  a project that no longer exists. It now takes `--exec URL` or `LEAVES_EXEC`, and says so if
+  neither is given.
+- The source bundle and the six split files were regenerated from the current source, so the copy
+  a reviewer reads matches what is deployed (front end v66, backend v25). The bundle header now
+  names one replaced value, the support phone, because there is no masked employee name left in it.
+- Version markers: app.js?v=66, footer «نسخة 66», sw cache metro-leaves-v27.

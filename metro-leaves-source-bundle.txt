@@ -2,8 +2,8 @@ METRO-LEAVES — SOURCE BUNDLE
 Generated 2026-12-17, Africa/Cairo.
 
 DEPLOYED VERSIONS
-  Front end: v64  (index.html loads app.js?v=64; footer marker «نسخة 64»; service worker cache metro-leaves-v25)
-  Backend:   Apps Script v24 (single web app deployment, /exec), Google Sheet as the database
+  Front end: v66  (index.html loads app.js?v=66; footer marker «نسخة 66»; service worker cache metro-leaves-v27)
+  Backend:   Apps Script v25 (single web app deployment, /exec), Google Sheet as the database
   Hosting:   GitHub Pages, repository abwmatthew/metro-leaves, branch main
 
 FILES, IN READING ORDER
@@ -28,9 +28,8 @@ NOT INCLUDED
   RESTORE-NOTES.md — operator notes, not source.
   The Android asset links file is not in this repository; it is served from the account root site.
 
-TWO VALUES REPLACED, NOTHING ELSE CHANGED
+ONE VALUE REPLACED, NOTHING ELSE CHANGED
   The support phone number in the WhatsApp and call links in index.html is shown as 0000000000.
-  An employee's name inside one comment in GoogleAppsScript.gs is shown as «مثال».
 
 
 ==============================================================================
@@ -100,18 +99,66 @@ function overRate() {
   return false;
 }
 
+// ----------------------------- الجلسات
+// الكاش (CacheService) ممكن يفرغ قبل وقته، والجلسة اللي تموت قبل ميعادها بتطرد
+// الموظف وهو في نص الشغل. فالنسخة الأصلية بتتكتب في خصائص المشروع، والكاش
+// بيبقى الطريق السريع بس: نقرا من الكاش، ولو فاضي نقرا من الخصائص.
+var SESS_HOURS = 6;
+var SESS_PREFIX = 'sess:';
+var ADM_SESS_PREFIX = 'asess:';
+
+function sessAlive(at) {
+  var t = Number(at || 0);
+  return !!t && (Date.now() - t) < SESS_HOURS * 3600000;
+}
+
+// مرة واحدة عند كل دخول: نشيل سجلات الجلسات اللي عدّت مدتها
+function sweepSessions() {
+  try {
+    var all = props().getProperties() || {};
+    for (var k in all) {
+      if (k.indexOf(SESS_PREFIX) !== 0 && k.indexOf(ADM_SESS_PREFIX) !== 0) continue;
+      var at = 0;
+      try { at = Number(JSON.parse(all[k]).at || 0); } catch (err) { at = 0; }
+      if (!sessAlive(at)) { try { props().deleteProperty(k); } catch (err) {} }
+    }
+  } catch (err) {}
+}
+
 function issueToken(id, emp) {
   var token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
-  try { CacheService.getScriptCache().put('t:' + token, JSON.stringify({ id: id, emp: emp }), 21600); } catch (err) {}
+  var rec = JSON.stringify({ id: digitsOnly(id), name: (emp && emp.name) ? emp.name : '', at: Date.now() });
+  try { CacheService.getScriptCache().put('t:' + token, rec, SESS_HOURS * 3600); } catch (err) {}
+  try { props().setProperty(SESS_PREFIX + token, rec); } catch (err) {}
+  sweepSessions();
   return token;
 }
 
 function resumeByToken(token) {
   if (!token) return null;
-  try {
-    var raw = CacheService.getScriptCache().get('t:' + String(token));
-    return raw ? JSON.parse(raw) : null;
-  } catch (err) { return null; }
+  var key = 't:' + String(token);
+  var raw = '';
+  try { raw = CacheService.getScriptCache().get(key) || ''; } catch (err) { raw = ''; }
+  if (!raw) {
+    // الكاش فاضي: نقرا النسخة الدائمة ونرجّع ندفّي الكاش
+    try { raw = props().getProperty(SESS_PREFIX + String(token)) || ''; } catch (err) { raw = ''; }
+    if (raw) { try { CacheService.getScriptCache().put(key, raw, SESS_HOURS * 3600); } catch (err) {} }
+  }
+  if (!raw) return null;
+  var rec = null;
+  try { rec = JSON.parse(raw); } catch (err) { rec = null; }
+  if (!rec || !rec.id) return null;
+  if (!rec.at) {
+    // سجل من النسخة القديمة (كاش بس): نعتبره لسه صالح ونحوّله للشكل الجديد
+    rec = { id: rec.id, name: (rec.emp && rec.emp.name) ? rec.emp.name : '', at: Date.now() };
+    try { props().setProperty(SESS_PREFIX + String(token), JSON.stringify(rec)); } catch (err) {}
+  }
+  if (!sessAlive(rec.at)) {
+    try { props().deleteProperty(SESS_PREFIX + String(token)); } catch (err) {}
+    try { CacheService.getScriptCache().remove(key); } catch (err) {}
+    return null;
+  }
+  return { id: rec.id, emp: { id: rec.id, name: rec.name || '' } };
 }
 
 // رفض من غير أثر: نسجّل الطلب نفسه (اسم العملية ووجود الكود أو التوكن) مش قيمته
@@ -152,7 +199,14 @@ function doPost(e) {
     if (action === 'resume') {
       var hit = resumeByToken(req.token);
       if (!hit) return jsonResponse({ status: 'expired' });
-      return jsonResponse({ status: 'ok', employee: hit.emp, changes: null, resumed: true });
+      // الجلسة بقت بتحمل المعرف والاسم بس، فالسجل الكامل يتقرا من الشيت
+      var empR = null;
+      try {
+        var bookR = readSheet();
+        var rowR = findRow(bookR, hit.id);
+        if (rowR) empR = buildEmployee(rowR.values, rowR.cols, bookR.header);
+      } catch (err) { empR = null; }
+      return jsonResponse({ status: 'ok', employee: empR || hit.emp, changes: null, resumed: true });
     }
     if (action.indexOf('admin_') === 0) {
       var who = adminAuth(req.adminCode, req.adminToken);
@@ -980,7 +1034,7 @@ function adminMonth(who, req) {
 // ----------------------------- التجديد التلقائي
 // التجديد بيحصل لوحده في تاريخ التجديد: مافيش زر. المحرك بيشتغل أول مرة في اليوم
 // أي طلب يفتح فيه حد التطبيق (مفيش مشغّلات جديدة ولا أذونات جديدة).
-// قاعدة الترحيل زي ما صاحب النظام قالها بالأرقام (مثال: 22 + 7 = 29):
+// قاعدة الترحيل زي ما صاحب النظام قالها بالأرقام (أحمد شلبي: 22 + 7 = 29):
 //   اعتيادى: المتبقي كله بيتضاف على «رصيد سابق» الموجود، وبعدين الخلية تبدأ
 //            بالمستحق كامل (total/0/total) — يعني المتبقي الجديد = المستحق.
 //   أي نوع تاني (عارضه): ما يتحوّلش منه ولا يوم، والسنة تبدأ total/0/total.
@@ -1996,18 +2050,32 @@ function adminsByCredId(credId) {
 
 function issueAdminToken(admin) {
   var token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
-  try {
-    CacheService.getScriptCache().put(ADM_TOKEN_PREFIX + token, JSON.stringify({ name: admin.name, primary: admin.primary }), ADM_TOKEN_HOURS * 3600);
-  } catch (e) {}
+  var rec = JSON.stringify({ name: admin.name, primary: !!admin.primary, at: Date.now() });
+  try { CacheService.getScriptCache().put(ADM_TOKEN_PREFIX + token, rec, ADM_TOKEN_HOURS * 3600); } catch (e) {}
+  try { props().setProperty(ADM_SESS_PREFIX + token, rec); } catch (e) {}
+  sweepSessions();
   return token;
 }
 
 function resumeAdminToken(token) {
   if (!token) return null;
+  var key = ADM_TOKEN_PREFIX + String(token);
   try {
-    var raw = CacheService.getScriptCache().get(ADM_TOKEN_PREFIX + String(token));
+    var raw = '';
+    try { raw = CacheService.getScriptCache().get(key) || ''; } catch (e) { raw = ''; }
+    if (!raw) {
+      raw = props().getProperty(ADM_SESS_PREFIX + String(token)) || '';
+      if (raw) { try { CacheService.getScriptCache().put(key, raw, ADM_TOKEN_HOURS * 3600); } catch (e) {} }
+    }
     if (!raw) return null;
     var hit = JSON.parse(raw);
+    if (!hit || !hit.name) return null;
+    if (!hit.at) { hit.at = Date.now(); try { props().setProperty(ADM_SESS_PREFIX + String(token), JSON.stringify(hit)); } catch (e) {} }
+    if (!sessAlive(hit.at)) {
+      try { props().deleteProperty(ADM_SESS_PREFIX + String(token)); } catch (e) {}
+      try { CacheService.getScriptCache().remove(key); } catch (e) {}
+      return null;
+    }
     // لو اتقفل أو اتشال بعد كده، التوكن ما ينفعش
     var all = adminsRows();
     for (var i = 0; i < all.length; i++) {
@@ -4960,9 +5028,9 @@ var WAP256 = (() => {
 <meta name="apple-mobile-web-app-title" content="رصيد الإجازات" />
 <meta name="description" content="الاستعلام عن رصيد الإجازات للعاملين بالإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين - مترو الأنفاق" />
 <title>رصيد الإجازات — مترو الأنفاق</title>
-<link rel="manifest" href="manifest.json" />
-<link rel="icon" type="image/png" href="icon-192.png" />
-<link rel="apple-touch-icon" href="icon-192.png" />
+<link rel="manifest" href="manifest.json?v=66" />
+<link rel="icon" type="image/png" href="icon-192.png?v=66" />
+<link rel="apple-touch-icon" href="icon-192.png?v=66" />
 <link rel="stylesheet" href="styles.css?v=29" />
 </head>
 <body>
@@ -4970,7 +5038,7 @@ var WAP256 = (() => {
 <header class="masthead">
   <div class="masthead-bar">
     <div class="brandmark">
-      <img src="logo_metro_leaves.jpg" alt="شعار مترو الأنفاق" />
+      <img src="logo_metro_leaves.jpg?v=66" alt="شعار مترو الأنفاق" />
       <div class="brandmark-text">
         <p class="org"><span class="org-long" data-i18n="orgShort">الإدارة العامة للإعلام والعلاقات العامة</span><span class="org-short" data-i18n="orgTiny">الإعلام والعلاقات العامة</span></p>
         <p class="sub" data-i18n="orgSub">الشركة المصرية لإدارة وتشغيل مترو الأنفاق</p>
@@ -5020,7 +5088,7 @@ var WAP256 = (() => {
       <div class="field">
         <label for="identifier" data-i18n="identifierLabel">رقم البصمة أو رقم التليفون</label>
         <input id="identifier" name="identifier" type="text" inputmode="numeric" autocomplete="username"
-               placeholder="22373" aria-describedby="identifierHint" required />
+               placeholder="3311" aria-describedby="identifierHint" required />
         <p class="hint" id="identifierHint" data-i18n="identifierHint">اكتب رقم البصمة، أو رقم التليفون اللي سجلته أول مرة.</p>
       </div>
       <div class="field">
@@ -5129,7 +5197,7 @@ var WAP256 = (() => {
   </section>
 
   <p class="foot" data-i18n="foot">الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين · نظام الاستعلام الذاتي</p>
-  <p class="foot" id="buildTag" style="opacity:.6;font-size:11px;letter-spacing:.3px">نسخة 64</p>
+  <p class="foot" id="buildTag" style="opacity:.6;font-size:11px;letter-spacing:.3px">نسخة 66</p>
 </main>
 
 <div class="installbar hidden" id="installBar">
@@ -5140,7 +5208,7 @@ var WAP256 = (() => {
   </button>
 </div>
 
-<script src="app.js?v=64"></script>
+<script src="app.js?v=66"></script>
 </body>
 </html>
 
@@ -8291,8 +8359,43 @@ html[data-theme="dark"] .renew-soon .rs-hi { color: #f0c674; }
 ==============================================================================
 
 importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');
-const CACHE = 'metro-leaves-v25';
-const ASSETS = ['./', './index.html', './styles.css?v=29', './app.js?v=64', './manifest.json', './icon-192.png', './icon-512.png', './logo_metro_leaves.jpg'];
+const CACHE = 'metro-leaves-v27';
+const ASSETS = ['./', './index.html', './styles.css?v=29', './app.js?v=66', './manifest.json?v=66', './icon-192.png?v=66', './icon-512.png?v=66', './logo_metro_leaves.jpg?v=66'];
+
+// مافيش أي رد يتخزن إلا لو هو رد سليم لنفس الملف:
+// نجاح، نفس الأصل، مش تحويل، ونوع المحتوى مطابق. من غير الفحص ده، صفحة
+// دخول واي فاي (بترد 200 و HTML على أي عنوان) ممكن تتحفظ مكان app.js.
+function ctypeOf(res) {
+  return (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+}
+function looksHtml(ct) {
+  return ct === 'text/html' || ct === 'application/xhtml+xml';
+}
+function assetKind(req) {
+  const p = new URL(req.url).pathname.toLowerCase();
+  if (/\.js$/.test(p)) return 'js';
+  if (/\.css$/.test(p)) return 'css';
+  if (/\.json$/.test(p)) return 'json';
+  if (/\.(png|jpe?g|gif|webp|svg|ico)$/.test(p)) return 'img';
+  if (/\.html?$/.test(p) || p.endsWith('/')) return 'html';
+  return 'other';
+}
+function storable(req, res) {
+  if (!res) return false;
+  if (!res.ok) return false;            // 404 / 500 وغيرها
+  if (res.redirected) return false;     // اتحوّل لعنوان تاني
+  if (res.type !== 'basic') return false; // نفس الأصل بس
+  const ct = ctypeOf(res);
+  const kind = assetKind(req);
+  if (kind === 'html') return looksHtml(ct);
+  if (looksHtml(ct)) return false;      // صفحة مش الملف المطلوب
+  if (kind === 'js') return ct.indexOf('javascript') !== -1;
+  if (kind === 'css') return ct === 'text/css';
+  if (kind === 'json') return ct.indexOf('json') !== -1;
+  if (kind === 'img') return ct.indexOf('image/') === 0;
+  return true;
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
@@ -8305,14 +8408,20 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // لا نتدخل في طلبات Apps Script
   if (req.mode === 'navigate') {
+    // الصفحة من الشبكة الأول، والكاش بديل وقت انقطاعها. ما تتخزنش أبدًا.
     e.respondWith(fetch(req).catch(() => caches.match('./index.html')));
     return;
   }
-  e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-    const copy = res.clone();
-    caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-    return res;
-  }).catch(() => caches.match(req))));
+  e.respondWith(caches.match(req).then((hit) => {
+    if (hit) return hit;
+    return fetch(req).then((res) => {
+      if (storable(req, res)) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    }).catch(() => caches.match(req));
+  }));
 });
 
 
