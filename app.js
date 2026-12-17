@@ -1415,12 +1415,13 @@ function showBioLoginButton() {
 async function doBioLogin() {
   alertBox("loginAlert", null);
   const identifier = $("identifier").value.trim();
-  if (!identifier) { alertBox("loginAlert", "error", t("errEmpty")); $("identifier").focus(); return; }
   if (!BIO_SUPPORTED) { alertBox("loginAlert", "error", t("bioUnsupported")); return; }
   const btn = $("bioLogin");
   setBusy(btn, true);
   try {
-    const begin = await api({ action: "wa_begin", id: identifier });
+    // من غير رقم برضه ينفع: بنسأل عن كل الاعتمادات المسجّلة، والموبايل يعرض اللي معاه،
+    // والسيرفر يعرف صاحبه من الاعتماد نفسه. لو الرقم مكتوب، الطريق القديم زي ما هو.
+    const begin = await api(identifier ? { action: "wa_begin", id: identifier } : { action: "wa_begin" });
     if (begin.status === "no_biometric") { alertBox("loginAlert", "error", t("bioNone")); return; }
     if (begin.status === "blocked") { alertBox("loginAlert", "error", t("errBlocked")); return; }
     if (begin.status === "locked") { alertBox("loginAlert", "error", t("errLocked")); return; }
@@ -1446,6 +1447,7 @@ async function doBioLogin() {
       action: "wa_finish",
       challenge: begin.challenge,
       assertion: {
+        id: cred.id ? bufToB64u(cred.id) : "",
         clientDataJSON: bufToB64u(res.clientDataJSON),
         authenticatorData: bufToB64u(res.authenticatorData),
         signature: bufToB64u(res.signature)

@@ -43,3 +43,43 @@ Written after the Apps Script project was accidentally deleted on 2026-12-16 and
 - Mobiles are written as text ("'0…") so the leading zero survives; writing them as numbers made 01000000001 into 1000000001 and broke the wa.me links.
 - New admin action `admin_set_mobile` (panel button «تصحيح التليفون» next to «تغيير الكود»): sets or clears a person's mobile, refuses a number owned by another badge, logs «تصحيح موبايل» / «مسح موبايل».
 - Balance-change push: `notifyBalanceChanged()` is called once from `adminAdjust` (one change = one push, and a retried request returns before it) and once per person from `autoRenewPass` after all leave types are written. Wording: «تم تحديث رصيد إجازاتك» / «افتح التطبيق لمعرفة التفاصيل.». The renewal push keeps its greeting and no longer lists any balance figures.
+
+## Deploy rule (learned the hard way, 2026-12-17)
+`index.html` loads `app.js?v=NN`. That number MUST be bumped on every deploy that changes app.js, together with `CACHE` in `sw.js` and the matching `./app.js?v=NN` entry in `sw.js` ASSETS. If it is not bumped, the page (served fresh) is paired with an old cached script, and the phone shows a mix of old and new: the bug seen on the user's phone where the admin enrolment card never appeared while the employee biometric button did.
+Current: app.js?v=51, styles.css?v=29, CACHE metro-leaves-v12.
+
+## Panel diagnostic line
+The admin panel shows one muted line (`#adminDiag`, filled by `renderDiag()`): script version, platform authenticator support, whether the server reports a passkey for this admin, WebAuthn object availability, secure context, host, and the admin name the panel believes it is signed in as. It exists because the first real-device bug could only be diagnosed from the phone's own screen.
+
+## WebAuthn lessons (2026-12-17)
+- COSE_Key labels: 1 = kty, 3 = alg, -1 = crv, -2 = x, -3 = y. Reading crv from label 3 rejects every real passkey as `bad_key`.
+- A test attestation built with the same encoder you are testing proves nothing: it agrees with your bug. Test the attestation parser against a vector you did not generate, or against a real phone. Nothing else counts.
+- The admin enrolment path must carry the session credential: after a code login there is no token, so `api()` attaches `state.adminCode` to every `admin_` action. Without it the server answers wrong_admin (silently, no counter) and the client shows «كود المسؤول غير صحيح».
+- The script-wide rate counter (150 req/rolling 60s, `overRate`) now skips `admin_` actions. Panel polling is `FEED_MS = 60000`, one cheap `admin_ping` per minute, skipped while the tab is hidden.
+- Assertion verification needs `{prehash:false, lowS:false}`: the bundled noble default hashes the message again (every real signature failed with `signature`) and rejects high-S ECDSA signatures. Real authenticators send DER, so convert to compact 64 bytes first.
+- Test vectors must come from an independent tool (openssl) or a real phone, never from the library under test.
+
+## Prepared, not deployed (2026-12-17, 03:15)
+
+Backend v22 + site v61. Working tree only; nothing committed, nothing published.
+
+- `wa_begin` now answers a call with no badge: it returns every employee's enrolled
+  credential id (one `getProperties()` read via the new `waAll()`), and the phone
+  offers the passkey it holds. A call with a badge behaves exactly as before.
+- `wa_finish` resolves the owner from `assertion.id` when the challenge was issued
+  without a badge (`pending.id` empty), then runs the same verification, lock
+  counting and sign-in row as before.
+- Client `doBioLogin` sends `wa_begin` without `id` when the field is empty and now
+  always sends `assertion.id` (base64url of `cred.id`).
+- New log rows: «بدء تفعيل بصمة الموبايل» (enrolment start, mirrors the admin's),
+  «فشل تفعيل بصمة الموبايل» and «فشل دخول ببصمة الموبايل» with «السبب: …».
+- Version markers bumped: `index.html` `app.js?v=61` + footer «نسخة 61», `sw.js`
+  cache `metro-leaves-v22` and its ASSETS entry.
+
+Deploy order: backend first (publish + «الإصدار الجديد» + وصف + نشر), confirm /exec,
+then commit the site. The old client always sends the badge, so a v22 backend keeps
+working for it; the reverse order would break the empty-field button.
+
+Test note: the usernameless flow can only be proven on a phone that already holds an
+employee passkey. Keep the throwaway employee row until that check is done, then
+delete it and its log rows.
