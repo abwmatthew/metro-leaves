@@ -65,6 +65,7 @@ const I18N = {
     bioDone: "تم تفعيل بصمة الموبايل. من المرة الجاية ادخل بصباعك.",
     bioFailed: "بصمة الموبايل ما اتعرفتش. جرّب تاني، أو ادخل برقمك السري.",
     bioNone: "مفيش بصمة مسجلة على الموبايل ده. ادخل برقمك السري الأول، وبعدها فعّلها.",
+    errUnknownCred: "البصمة دي مش متسجلة للموظفين، جرب بصمة تانية.",
     bioCancelled: "بصمة الموبايل ما اتعرفتش. جرّب تاني، أو ادخل برقمك السري.",
     bioUnsupported: "الموبايل ده مايدعمش بصمة الموبايل. ادخل برقمك السري.",
     bioEnrollFailed: "ما قدرناش نفعّل البصمة. جرّب تاني بعدين.",
@@ -323,6 +324,7 @@ const I18N = {
     bioDone: "Fingerprint sign-in is on. Next time, use your finger.",
     bioFailed: "That fingerprint was not recognised. Try again, or sign in with your secret number.",
     bioNone: "There is no fingerprint saved on this phone. Sign in with your secret number first, then turn it on.",
+    errUnknownCred: "That fingerprint is not registered to an employee. Try another one.",
     bioCancelled: "That fingerprint was not recognised. Try again, or sign in with your secret number.",
     bioUnsupported: "This phone cannot do fingerprint sign-in. Sign in with your secret number.",
     bioEnrollFailed: "We could not turn it on. Try again later.",
@@ -1447,7 +1449,8 @@ async function doBioLogin() {
       action: "wa_finish",
       challenge: begin.challenge,
       assertion: {
-        id: cred.id ? bufToB64u(cred.id) : "",
+        // لازم rawId: الـ id نص base64url جاهز، و Uint8Array على نص بيرجع صفر بايت
+        id: cred.rawId ? bufToB64u(cred.rawId) : (typeof cred.id === "string" ? cred.id : ""),
         clientDataJSON: bufToB64u(res.clientDataJSON),
         authenticatorData: bufToB64u(res.authenticatorData),
         signature: bufToB64u(res.signature)
@@ -1461,6 +1464,7 @@ async function doBioLogin() {
     }
     if (done.status === "locked") alertBox("loginAlert", "error", t("errLocked"));
     else if (done.status === "no_biometric") alertBox("loginAlert", "error", t("bioNone"));
+    else if (done.status === "unknown_credential") alertBox("loginAlert", "error", t("errUnknownCred"));
     else if (done.status === "expired") alertBox("loginAlert", "error", t("errSlow"));
     else alertBox("loginAlert", "error", t("bioFailed"));
   } catch (err) {

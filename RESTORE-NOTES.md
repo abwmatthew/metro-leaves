@@ -83,3 +83,34 @@ working for it; the reverse order would break the empty-field button.
 Test note: the usernameless flow can only be proven on a phone that already holds an
 employee passkey. Keep the throwaway employee row until that check is done, then
 delete it and its log rows.
+
+## Prepared, not deployed (2026-12-17, 08:36) — backend v23 / site v62
+
+Working tree only, on top of the v22/v61 deploy.
+
+- `wa_finish`, unknown credential: the log row now carries `cred=` (first 8 characters
+  of the presented credential id, never the whole id) and either `بصمة مسؤول: <name>`
+  when the id belongs to an admin credential or `مش معروفة`. This exists because a
+  phone holding two passkeys for the same site (admin + employee) can return the admin
+  one, which lands in exactly this branch.
+- The response status for that case is now `unknown_credential` instead of
+  `no_biometric`, and the client shows «البصمة دي مش متسجلة للموظفين، جرب بصمة تانية.»
+  so the screen says something the person can act on.
+- Version markers: `app.js?v=62`, footer «نسخة 62», `sw.js` cache `metro-leaves-v23`.
+
+Note on the repo: the site files were pushed through GitHub's web upload (commit
+f903260) because this clone has no push credentials; the local commit 0f049df holds
+the same content with a different object id, so local and origin histories differ
+while the trees match. Compare with `git diff origin/main` before assuming drift.
+
+## Found 2026-12-17 08:38 — the cred_not_found cause
+
+The client sent an empty credential id. In WebAuthn `credential.id` is the base64url
+**string** and `credential.rawId` is the ArrayBuffer; the v61 client passed `cred.id`
+into `bufToB64u`, and `new Uint8Array("xxu1X…")` is a **zero-length** array (a string is
+coerced to a length, not to bytes), so the id went up as "". The server could not
+identify the owner and answered cred_not_found. The phone did keep the passkey and did
+return it; the bug was one line on the client.
+
+v62 uses `cred.rawId` (falling back to `cred.id` when it is already a string). The v23
+log line marks an empty id as `cred=فاضي` so this can never hide again.
