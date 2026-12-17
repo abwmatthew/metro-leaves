@@ -2035,8 +2035,10 @@ async function openStatement(emp) {
 /* نموذج داخل الصفحة بدل نافذة المتصفح: الحفظ والإلغاء في مكانهما */
 function inlineForm(host, opts) {
   if (!host) return;
+  // autocapitalize/autocorrect/spellcheck مقفولين: الموبايل كان بيحوّل أول حرف كابيتال
+  // والكود اتخزن بالحرف الكبير، فصاحب الكود ما قدرش يدخل بيه بعد كده
   const fields = (opts.fields || []).map((f, i) =>
-    `<input class="inline-input" data-f="${i}" type="${f.type || "text"}" value="${esc(f.value || "")}" placeholder="${esc(f.placeholder || "")}"${f.dir ? ` dir="${f.dir}"` : ""}${f.inputmode ? ` inputmode="${f.inputmode}"` : ""} aria-label="${esc(f.label || "")}" />`).join("");
+    `<input class="inline-input" data-f="${i}" type="${f.type || "text"}" value="${esc(f.value || "")}" placeholder="${esc(f.placeholder || "")}"${f.dir ? ` dir="${f.dir}"` : ""}${f.inputmode ? ` inputmode="${f.inputmode}"` : ""} autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" aria-label="${esc(f.label || "")}" />`).join("");
   host.innerHTML = `<div class="inline-form">
     ${opts.label ? `<p class="inline-label">${esc(opts.label)}</p>` : ""}
     <div class="inline-fields">${fields}</div>

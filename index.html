@@ -74,7 +74,7 @@
       </div>
       <div class="field">
         <label for="password" id="passwordLabel" data-i18n="passwordLabel">الرقم السري</label>
-        <input id="password" name="password" type="password" autocomplete="current-password"
+        <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
                placeholder="••••" aria-describedby="passwordHint" />
         <p class="hint" id="passwordHint" data-i18n="passwordHint">الرقم السري بتاعك.</p>
       </div>
@@ -86,7 +86,7 @@
       </div>
       <div class="field hidden" id="confirmField">
         <label for="confirmPass" data-i18n="confirmPassLabel">تأكيد الرقم السري</label>
-        <input id="confirmPass" type="password" autocomplete="new-password" placeholder="أعد كتابة الرقم" />
+        <input id="confirmPass" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="أعد كتابة الرقم" />
       </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="loginSubmit" type="submit" data-i18n="loginBtn">دخول</button>
@@ -137,7 +137,7 @@
     <form id="adminLoginForm" novalidate>
       <div class="field">
         <label for="adminPass" data-i18n="adminPassLabel">كود المسؤول</label>
-        <input id="adminPass" type="password" autocomplete="current-password" placeholder="••••••" />
+        <input id="adminPass" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="••••••" />
       </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="adminLoginSubmit" type="submit" data-i18n="adminLoginBtn">دخول لوحة التحكم</button>
@@ -188,6 +188,6 @@
   </button>
 </div>
 
-<script src="app.js?v=51"></script>
+<script src="app.js?v=53"></script>
 </body>
 </html>
