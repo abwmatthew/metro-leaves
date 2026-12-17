@@ -129,3 +129,13 @@ cost, the client gave up at 15s and told the employee «الخادم بطيء».
 - Enrolment finish now shows «جرّب تاني» instead of «ما قدرناش» when the retry comes back
   expired, because that usually means the first attempt landed.
 - Version markers: app.js?v=63, footer «نسخة 63», sw cache metro-leaves-v24.
+
+## Site v64 (backend unchanged at v23)
+
+- The login screen asks for the biometric challenge as soon as it opens
+  (`prefetchBio`, hooked into `showView`), so the tap goes straight to the phone prompt.
+  A prefetched challenge older than 2 minutes is ignored and a fresh one is fetched on
+  the tap; the server keeps a challenge for 5 minutes. Same rule for the admin screen.
+- While a biometric flow runs, the other button on the same form is disabled too, so the
+  screen never looks frozen and a second tap cannot queue behind the first.
+- Version markers: app.js?v=64, footer «نسخة 64», sw cache metro-leaves-v25.

@@ -783,7 +783,9 @@ function showView(name) {
     // وإلا تفضل قدامه كأنها رفض جديد وهو لسه ما كتبش حاجة
     alertBox("adminLoginAlert", null);
     const p = $("adminPass"); if (p) p.value = "";
+    if (typeof prefetchBio === "function") prefetchBio("admin");
   }
+  if (name === "viewLogin" && typeof prefetchBio === "function") prefetchBio("emp");
   if (name === "viewAdmin") {
     if (typeof showAdminBioCard === "function") showAdminBioCard();
     if (typeof renderDiag === "function") renderDiag();
@@ -1264,9 +1266,11 @@ async function doAdminBioLogin() {
   alertBox("adminLoginAlert", null);
   if (!BIO_SUPPORTED) { alertBox("adminLoginAlert", "error", t("bioUnsupported")); return; }
   const btn = $("adminBioLogin");
+  const otherAdminBtn = $("adminLoginSubmit");
+  if (otherAdminBtn) otherAdminBtn.disabled = true;
   setBusy(btn, true);
   try {
-    const begin = await api({ action: "admin_wa_begin" });
+    const begin = takePrefetch("admin") || await api({ action: "admin_wa_begin" });
     if (begin.status === "no_biometric") { alertBox("adminLoginAlert", "error", t("admBioNone")); return; }
     if (begin.status !== "ok") { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
     let cred;
@@ -1317,6 +1321,7 @@ async function doAdminBioLogin() {
     alertBox("adminLoginAlert", "error", errorText(err));
   } finally {
     setBusy(btn, false);
+    if (otherAdminBtn) otherAdminBtn.disabled = false;
     showAdminBioButton();
   }
 }
@@ -1415,6 +1420,28 @@ function b64uToBuf(s) {
   return out.buffer;
 }
 
+/* --------------------------------------------------- تحدي البصمة قبل الضغطة */
+/* الشاشة بتطلب التحدي أول ما تتفتح، عشان الضغطة تدخل على بصمة الموبايل على طول
+   بدل ما تستنى السيرفر. التحدي صالح خمس دقايق على السيرفر، وبنستخدمه لو عمره
+   أقل من دقيقتين، وإلا بنطلب واحد جديد وقت الضغطة. */
+const BIO_PREFETCH_MS = 120000;
+let bioPrefetch = null;
+function prefetchBio(kind) {
+  if (!BIO_SUPPORTED) return;
+  const payload = kind === "admin" ? { action: "admin_wa_begin" } : { action: "wa_begin" };
+  api(payload, { retries: 0 })
+    .then((data) => {
+      if (data && data.status === "ok" && data.challenge) bioPrefetch = { kind, at: Date.now(), data };
+    })
+    .catch(() => {});
+}
+function takePrefetch(kind) {
+  if (!bioPrefetch || bioPrefetch.kind !== kind) return null;
+  if (Date.now() - bioPrefetch.at > BIO_PREFETCH_MS) return null;
+  const data = bioPrefetch.data;
+  bioPrefetch = null;
+  return data;
+}
 function bioAvailableHere() {
   return BIO_SUPPORTED && !state.firstEntry;
 }
@@ -1444,11 +1471,15 @@ async function doBioLogin() {
   const identifier = $("identifier").value.trim();
   if (!BIO_SUPPORTED) { alertBox("loginAlert", "error", t("bioUnsupported")); return; }
   const btn = $("bioLogin");
+  const otherBtn = $("loginSubmit");
+  if (otherBtn) otherBtn.disabled = true;
   setBusy(btn, true);
   try {
     // من غير رقم برضه ينفع: بنسأل عن كل الاعتمادات المسجّلة، والموبايل يعرض اللي معاه،
     // والسيرفر يعرف صاحبه من الاعتماد نفسه. لو الرقم مكتوب، الطريق القديم زي ما هو.
-    const begin = await api(identifier ? { action: "wa_begin", id: identifier } : { action: "wa_begin" });
+    // التحدي اللي اتجاب والشاشة اتفتحت بنستخدمه لو لسه طازة، وإلا بنطلب واحد جديد.
+    const cached = identifier ? null : takePrefetch("emp");
+    const begin = cached || await api(identifier ? { action: "wa_begin", id: identifier } : { action: "wa_begin" });
     if (begin.status === "no_biometric") { alertBox("loginAlert", "error", t("bioNone")); return; }
     if (begin.status === "blocked") { alertBox("loginAlert", "error", t("errBlocked")); return; }
     if (begin.status === "locked") { alertBox("loginAlert", "error", t("errLocked")); return; }
@@ -1496,6 +1527,7 @@ async function doBioLogin() {
     alertBox("loginAlert", "error", errorText(err));
   } finally {
     setBusy(btn, false);
+    if (otherBtn) otherBtn.disabled = false;
     showBioLoginButton();
   }
 }
