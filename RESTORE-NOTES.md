@@ -363,3 +363,36 @@ completing to a clean panel is the finish request itself: **6.5 s and 8.5 s** in
 against roughly 10-12 s before (finish, then a duplicate `admin_boot`, then `admin_month`).
 Not measurable here: the real passkey press. The cloud browser holds no passkey for this site, so the
 number above is the identical payload's cost, not a phone measurement.
+
+## Where the seconds actually are (2026-12-17 18:05) — the split was tried and dropped
+
+The owner's next ask was to cut the finish payload: return only what draws the panel (employees,
+month, autoRenew) and fetch the admins, activity and log in a follow-up call that does not hold the
+pill. That was built as backend v30 (`corePayload` / `sidePayload` / `admin_side`) and measured on the
+live deployment before being dropped:
+
+- `admin_boot` returning only the core: **6.4 s**
+- the same call returning the full payload: **6.5 s and 8.5 s** in two earlier runs
+- the challenge call, which reads **no spreadsheet at all** (one property read and a challenge mint):
+  **7.9 s** in that same run
+
+A call that touches nothing was slower than the whole panel payload. Cutting the secondary reads
+bought somewhere between nothing and two seconds, well inside this platform's run-to-run spread, so
+the split was dropped: the cost is the platform's fixed price per request plus its variance, not the
+sheet reads. The only heavy read left is the month, which walks the whole الحركة sheet; expect at
+most a second from it.
+
+**What this means for the next person:** stop optimizing the payload. The remaining lever is moving
+the backend off Apps Script (or serving the panel from the device cache and letting the numbers land
+behind it, which is what the passkey path already does).
+
+State after this decision: deployed pair is **site v69 / backend Apps Script version 29**, and this
+repo matches it. **Backend v30 is saved in the Apps Script editor and NOT deployed** — it is the
+split described above. If someone publishes "the saved version" without reading this, they ship a
+backend whose `admin_boot` returns only the core, which a v69 client cannot use for the admins,
+activity and log cards. Publish it only together with the v70 client that calls `admin_side`.
+
+The v70 client (app.js?v=70, footer «نسخة 70», sw cache v31) was written and never shipped: GitHub's
+upload/commit endpoint answered "Looks like something went wrong" for every attempt from this browser
+session, including a 6-byte probe file, so the client could not be published and the backend was
+rolled back to v29 to keep a consistent pair.
