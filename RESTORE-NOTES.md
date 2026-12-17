@@ -199,3 +199,66 @@ Publish buttons; verify with `monaco.editor.getModels()[0].getValueLength()`.
   a reviewer reads matches what is deployed (front end v66, backend v25). The bundle header now
   names one replaced value, the support phone, because there is no masked employee name left in it.
 - Version markers: app.js?v=66, footer «نسخة 66», sw cache metro-leaves-v27.
+
+## Handover — 2026-12-17 16:35 (Africa/Cairo)
+
+### What is deployed right now
+- Front end: **v67** (index.html loads app.js?v=67, footer «نسخة 67», service worker cache
+  metro-leaves-v28). Live on https://abwmatthew.github.io/metro-leaves/ and verified in a
+  browser: footer, placeholder «3311», cache v28, panel renders.
+- Backend: **Apps Script version 26**, selected in the single web app deployment
+  (deployment id AKfycbyEasOtVjqIyjKcMidl5pq6pnkuNAi7_4JTqC8yWjPJw3QJuWxdM6TGnrgBUlKVFUcFww).
+- A newer backend version is **saved in the editor but NOT deployed**: the saved content adds
+  one memoized `SpreadsheetApp.openById` per request (`spreadsheet()`); the live v26 still
+  opens the file several times per panel request. Publishing it means: publish a new version
+  and select it in «إدارة عمليات الخيارات». Not done yet.
+
+### The panel speed work (measured, same browser, same data)
+- Before (client v66 + backend v25): the panel fired **5** requests; durations 9.9, 4.4, 5.4,
+  4.2, 5.6 s; **20.97 s** from the first request starting to the last one finishing.
+- After (client v67 + backend v26): **2** requests, 5.5 s and 4.1 s, **9.63 s** wall. The panel
+  itself paints after the first call (admin_boot); the second is the month card, which does not
+  block the paint.
+- So: 21 s → 9.6 s. **Not under three seconds.** The remaining cost is one platform request
+  (~1.7-2.3 s measured cold-ish, ~1.4 s warm) plus the spreadsheet opens inside it. The saved
+  but undeployed version above is the next cut.
+- What v26 changed: `admin_boot` returns employees + admins + today's activity + last 25 log
+  rows in one response; the log read is bounded to 25 rows, the sign-in read to the last 400
+  rows, the second Employees read is gone, and locks/passkeys come from one `getProperties()`.
+  The old actions (`admin_list`, `admin_admins`, `admin_activity`, `admin_log`) still work.
+
+### Cached first paint (v67)
+- Employee: after the passkey signs, the screen paints from `ml:emp:<badge>` (mapped from the
+  credential id via `ml:cred:<credId>`) with a «بيتحدّث…» pill; the finish call replaces it.
+  On any refusal the pill goes, the cache for that badge and credential is deleted, and the
+  login screen returns with the reason.
+- Panel: same with `ml:admin` after the admin passkey signs; `loadAdminSide()` now makes the
+  single `admin_boot` call and clears the pill only when it answers.
+- The pill is removed in the `.then` of the real call, never on a timer. Caches expire after
+  12 h and are wiped on logout (all `ml:` keys).
+- Not proven: a real phone doing the cached-paint path (the phone has the passkey, the cloud
+  browser does not). Proven: the code paths and the panel load in a browser.
+
+### Open items (do not act without the owner)
+1. Test row **99999** «موظف تجربة» (mobile 01000000001, code 1234) is still in Employees, and its
+   passkey credential is still in script properties. It must be deleted together with its
+   credential when he says so.
+2. Diagnostic rows from today's proofs are still in **السجل**: six «تشخيص كاش» rows, plus the
+   test sign-in rows in **الدخول**. Cleanup is pending his word.
+3. Two decisions he has not answered: (a) making the repo private after the reviewer finishes,
+   (b) closing the small leak where `wa_begin` without a badge returns every enrolled
+   credential id.
+4. Tonight's check: a wake is set for 21:15 to confirm the first scheduled `empRenewalReminders`
+   run (8-9 PM window) fired exactly once.
+
+### Notes for whoever picks this up
+- The Apps Script editor cannot take a ~190 KB paste through the browser: it hangs the tab. Set
+  the Monaco model programmatically (`monaco.editor.getModels()[0].setValue(...)`), then use the
+  real Save and Publish buttons, and verify with `getValueLength()`.
+- Publishing: نشر → «إدارة خيار عمليات النشر» → تعديل → the version combobox → «الإصدار الجديد»
+  → description → نشر. The combobox ref must be taken from the line containing
+  `combobox "الإصدار` and its LAST `ref=` (the label is followed by a `value=` attribute).
+  Reading the page between every click is the only reliable way; the dialog closes on stray clicks.
+- GitHub: the upload page cannot target a subfolder, so `source-bundle/*` and `tools/*` must be
+  edited through `/edit/main/<path>` (fill the CodeMirror contenteditable with `form-input`,
+  then Commit changes). Root files can go through `/upload/main` in one commit.
