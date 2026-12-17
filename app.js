@@ -4,6 +4,8 @@
 const API_URL = "https://script.google.com/macros/s/AKfycbyEasOtVjqIyjKcMidl5pq6pnkuNAi7_4JTqC8yWjPJw3QJuWxdM6TGnrgBUlKVFUcFww/exec";
 // أول نداء بعد سكون طويل بيدفع تمن بدء تشغيل السكربت، والموبايل كان بيستسلم بعد ١٥
 // ثانية ويقول «الخادم بطيء». بقى ٣٠ ثانية، ومحاولة تانية تلقائية لنداءات الدخول.
+/* وضع العرض (?demo=1): كل الردود بتيجي من demo.js، ومفيش أي طلب للشبكة */
+const DEMO_ON = !!(window.ML_DEMO && window.ML_DEMO.on);
 const REQUEST_TIMEOUT_MS = 30000;
 const AUTH_RETRIES = 1;
 // النداءات اللي بتتأثر ببدء التشغيل: الدخول والبصمة. الرفض من السيرفر ما بيتعادش،
@@ -700,6 +702,7 @@ function applyLang() {
 
 /* --------------------------------------------------------------- الشبكة */
 async function apiOnce(payload, timeoutMs) {
+  if (DEMO_ON) return window.ML_DEMO.api(payload);
   // اللوحة بعد دخول بالبصمة مابقالهاش كود في الموبايل: بنبعت توكن الجلسة بدل الكود
   // كل نداء إداري لازم ياخد اعتماد الجلسة اللي معانا: التوكن بعد دخول بالبصمة،
   // أو الكود بعد دخول بالكود. قبل كده كان بياخد التوكن بس، فطلبات زي تفعيل بصمة
@@ -1100,6 +1103,7 @@ function isApkWebView() {
 }
 
 function showEmpPush(emp) {
+  if (DEMO_ON) return;
   const host = $("empPushCard");
   if (!host) return;
   host.innerHTML = "";
@@ -1269,6 +1273,7 @@ function showAdminBioButton() {
 }
 
 async function doAdminBioLogin() {
+  if (DEMO_ON) return window.ML_DEMO.adminBioLogin();
   alertBox("adminLoginAlert", null);
   if (!BIO_SUPPORTED) { alertBox("adminLoginAlert", "error", t("bioUnsupported")); return; }
   const btn = $("adminBioLogin");
@@ -1353,6 +1358,7 @@ async function doAdminBioLogin() {
 
 /* العرض بعد دخول ناجح بالكود، لصاحب الحساب نفسه، ولو مفيش بصمة متسجلة */
 function showAdminBioCard() {
+  if (DEMO_ON) return;
   const host = $("adminBioCard");
   if (!host) return;
   host.innerHTML = "";
@@ -1476,6 +1482,17 @@ function phoneHasPasskey() {
 function showBioLoginButton() {
   const btn = $("bioLogin");
   if (!btn) return;
+  if (DEMO_ON) {
+    // مفيش بصمة مسجلة على الخادم في العرض، والزرار هو الطريق الأساسي
+    btn.classList.remove("hidden");
+    btn.classList.add("btn-primary");
+    btn.classList.remove("btn-ghost");
+    const demoHint = $("bioHint");
+    if (demoHint) demoHint.classList.remove("hidden");
+    const demoFirst = $("loginSubmit");
+    if (demoFirst) { demoFirst.classList.add("btn-ghost"); demoFirst.classList.remove("btn-primary"); }
+    return;
+  }
   const on = bioAvailableHere();
   btn.classList.toggle("hidden", !on);
   const hint = $("bioHint");
@@ -1492,6 +1509,7 @@ function showBioLoginButton() {
 }
 
 async function doBioLogin() {
+  if (DEMO_ON) return window.ML_DEMO.bioLogin();
   alertBox("loginAlert", null);
   const identifier = $("identifier").value.trim();
   if (!BIO_SUPPORTED) { alertBox("loginAlert", "error", t("bioUnsupported")); return; }
@@ -1575,6 +1593,7 @@ async function doBioLogin() {
 /* العرض بيتعرض بس لصاحب الحساب اللي داخل دلوقتي، وبعد الدخول.
    مافيش عرض لأي حد لسه ما دخلش، ولا على موبايل مشترك فيه حد تاني. */
 function showBioCard(emp) {
+  if (DEMO_ON) return;
   const host = $("bioCard");
   if (!host) return;
   host.innerHTML = "";
@@ -1679,6 +1698,7 @@ function cacheSet(key, value) {
 function cacheDel(key) { try { localStorage.removeItem(key); } catch (e) { console.warn("[ml cache] delete failed", key, e); } }
 
 function saveEmpCache(emp, credId) {
+  if (DEMO_ON) return;
   if (!emp || !emp.id) return;
   const rec = { emp: emp, at: Date.now() };
   cacheSet("ml:emp:" + emp.id, rec);
@@ -1710,6 +1730,7 @@ function dropEmpCache(badge, credId) {
   if (credId) cacheDel("ml:cred:" + credId);
 }
 function saveAdminCache(employees, me) {
+  if (DEMO_ON) return;
   if (!employees || !employees.length) return;
   cacheSet("ml:admin", { employees: employees, me: me || null, at: Date.now() });
 }
@@ -2519,6 +2540,7 @@ async function enablePush() {
 }
 
 async function syncPush() {
+  if (DEMO_ON) { state.push.status = "idle"; renderPush(); return; }
   const p = state.push;
   if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) { p.status = "unsupported"; renderPush(); return; }
   if (Notification.permission !== "granted") { p.status = Notification.permission === "denied" ? "blocked" : "off"; renderPush(); return; }
@@ -2567,6 +2589,7 @@ const FEED_MS = 60000;
 let feedTimer = null;
 function startFeed() {
   stopFeed();
+  if (DEMO_ON) return;
   if (!state.adminCode) return;
   feedTimer = setInterval(feedTick, FEED_MS);
 }
@@ -2667,5 +2690,6 @@ showBioLoginButton();
   } catch (e) {}
 })();
 installPrompt();
+if (DEMO_ON && window.ML_DEMO && window.ML_DEMO.init) window.ML_DEMO.init();
 // لا إعادة إرسال تلقائية لكود محفوظ بعد الريفريش
-if ("serviceWorker" in navigator && !location.pathname.includes("/preview/")) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+if ("serviceWorker" in navigator && !DEMO_ON && !location.pathname.includes("/preview/")) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

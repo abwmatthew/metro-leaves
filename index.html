@@ -2,6 +2,16 @@
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="UTF-8" />
+<script>
+/* وضع العرض: ?demo=1 بيفتح نسخة تجريبية ببيانات مخترعة. الرابط العادي زي ما هو. */
+(function () {
+  try {
+    if (!/[?&]demo=1(&|$)/.test(location.search)) return;
+    window.ML_DEMO = { on: true };
+    document.documentElement.className += " demo-mode";
+  } catch (e) {}
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#0b2a4a" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,6 +23,91 @@
 <link rel="icon" type="image/png" href="icon-192.png?v=67" />
 <link rel="apple-touch-icon" href="icon-192.png?v=67" />
 <link rel="stylesheet" href="styles.css?v=30" />
+<style>
+/* ---- وضع العرض (?demo=1) ---- */
+html.demo-mode .demo-pill {
+  position: fixed; left: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 60; pointer-events: none;
+  background: rgba(11, 42, 74, .68); color: #fff;
+  font-size: 10px; letter-spacing: .3px; line-height: 1;
+  padding: 5px 10px; border-radius: 999px; opacity: .72;
+}
+html.demo-mode .brandmark { gap: 0; }
+html.demo-mode #adminDiag, html.demo-mode #installBar { display: none !important; }
+
+/* شاشة البصمة (محاكاة للعرض) */
+html.demo-mode .demo-bio {
+  position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(8, 16, 26, .55); animation: demoFade .16s ease-out;
+}
+html.demo-mode .demo-bio-sheet {
+  width: 100%; max-width: 520px; background: var(--surface); color: var(--ink);
+  border-radius: 22px 22px 0 0; padding: 26px 20px calc(20px + env(safe-area-inset-bottom));
+  text-align: center; box-shadow: 0 -10px 40px rgba(0, 0, 0, .35); animation: demoUp .22s ease-out;
+}
+html.demo-mode .demo-bio-print {
+  width: 82px; height: 82px; margin: 0 auto 12px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(11, 42, 74, .08); color: var(--brand); animation: demoPulse 1.5s ease-in-out infinite;
+}
+html.demo-mode .demo-bio-print svg { width: 46px; height: 46px; }
+html.demo-mode .demo-bio-print.is-ok { animation: none; background: rgba(46, 160, 67, .15); color: #2ea043; }
+html.demo-mode .demo-bio-title { margin: 0; font-size: 18px; font-weight: 700; }
+html.demo-mode .demo-bio-sub { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+html.demo-mode .demo-bio-cancel {
+  margin-top: 18px; background: none; border: 0; font: inherit; font-size: 13px;
+  color: var(--ink-3); padding: 8px 14px; cursor: pointer;
+}
+@keyframes demoFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes demoUp { from { transform: translateY(18px); } to { transform: none; } }
+@keyframes demoPulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.06); opacity: .85; } }
+
+/* الكشف على الشاشة بدل نافذة الطباعة */
+html.demo-mode .print-area {
+  display: block !important; position: fixed; inset: 0; z-index: 70; background: #fff; color: #000;
+  overflow: auto hidden; padding: 18px 14px 96px;
+  font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+}
+html.demo-mode .print-area .sheet { width: auto; max-width: 100%; margin: 0 auto; }
+html.demo-mode .print-area .sh-table th, html.demo-mode .print-area .sh-table td { padding: 3px 3px; font-size: 9.5px; }
+/* على شاشة الموبايل: عمود «البيان» الفاضي بيتشال، وأعمدة الحركة بتتقسم بعرض الشاشة */
+html.demo-mode .print-area .sh-moves th:last-child, html.demo-mode .print-area .sh-moves td:last-child { display: none; }
+html.demo-mode .print-area .sh-moves { table-layout: fixed; }
+html.demo-mode .print-area .sh-moves th { font-size: 9px; }
+html.demo-mode .print-area .sh-moves th:nth-child(1) { width: 19%; }
+html.demo-mode .print-area .sh-moves th:nth-child(2) { width: 14%; }
+html.demo-mode .print-area .sh-moves th:nth-child(3) { width: 10%; }
+html.demo-mode .print-area .sh-moves th:nth-child(4) { width: 20%; }
+html.demo-mode .print-area .sh-moves th:nth-child(5) { width: 15%; }
+html.demo-mode .print-area .sh-moves th:nth-child(6) { width: 22%; }
+html.demo-mode .print-area .sh-moves td.n { white-space: normal; }
+html.demo-mode .print-area .sh-kv th, html.demo-mode .print-area .sh-kv td { padding: 5px 5px; font-size: 11px; }
+html.demo-mode .print-area h2 { font-size: 12px; margin: 12px 0 4px; }
+html.demo-mode .print-area .sh-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px; }
+html.demo-mode .print-area .sh-org { margin: 0; font-size: 11px; }
+html.demo-mode .print-area .sh-head { gap: 10px; }
+html.demo-mode .print-area .sh-head h1 { margin: 2px 0 0; font-size: 16px; }
+html.demo-mode .print-area .sh-head > div:first-child { min-width: 0; }
+html.demo-mode .print-area .sh-month { text-align: left; font-size: 11px; flex: none; }
+html.demo-mode .print-area .sh-month b { display: block; font-size: 14px; }
+html.demo-mode .print-area table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; }
+html.demo-mode .print-area .sh-kv th, html.demo-mode .print-area .sh-kv td { border: 1px solid #999; padding: 6px 8px; font-size: 12px; text-align: right; }
+html.demo-mode .print-area .sh-kv th { background: #eee; width: 22%; font-weight: 600; }
+html.demo-mode .print-area .sh-table th, html.demo-mode .print-area .sh-table td { border: 1px solid #999; padding: 5px 7px; font-size: 11px; text-align: right; }
+html.demo-mode .print-area .sh-table thead th { background: #eee; }
+html.demo-mode .print-area .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+html.demo-mode .print-area h2 { font-size: 13px; margin: 14px 0 4px; }
+html.demo-mode .print-area h2 small { font-weight: 400; font-size: 11px; }
+html.demo-mode .print-area .empty { text-align: center; color: #444; }
+html.demo-mode .print-area .sh-foot { display: flex; justify-content: space-between; border-top: 1px solid #999; padding-top: 6px; margin-top: 16px; font-size: 10px; color: #333; }
+html.demo-mode .demo-stmt-close {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom));
+  z-index: 71; background: #0b2a4a; color: #fff; border: 0; border-radius: 999px;
+  padding: 11px 22px; font: inherit; font-size: 14px; cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+}
+</style>
+
 </head>
 <body>
 
@@ -178,7 +273,7 @@
   </section>
 
   <p class="foot" data-i18n="foot">الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين · نظام الاستعلام الذاتي</p>
-  <p class="foot" id="buildTag" style="opacity:.6;font-size:11px;letter-spacing:.3px">نسخة 71</p>
+  <p class="foot" id="buildTag" style="opacity:.6;font-size:11px;letter-spacing:.3px">نسخة 72</p>
 </main>
 
 <div class="installbar hidden" id="installBar">
@@ -189,6 +284,7 @@
   </button>
 </div>
 
-<script src="app.js?v=71"></script>
+<script src="demo.js?v=1"></script>
+<script src="app.js?v=72"></script>
 </body>
 </html>
