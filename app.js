@@ -878,6 +878,9 @@ function renderPersonChrome(emp) {
     const greet = new Date().getHours() < 12 ? t("welcomeMorning") : t("welcomeEvening");
     welcome.innerHTML = first ? `${esc(greet)} <b class="welcome-name">${esc(first)}</b>` : "";
     welcome.classList.toggle("hidden", !first);
+    // الترحيب بقى هو السطر اللي فوق الاسم، فسطر «نظام الاستعلام الذاتي» يستخبى وقتها
+    const eyebrow = document.querySelector("#lockup .eyebrow");
+    if (eyebrow) eyebrow.classList.toggle("hidden", !!first);
   }
   const role = $("lockupRole");
   if (role) {
@@ -2623,6 +2626,8 @@ function bind() {
     saveAdminCode(""); state.adminToken = ""; state.me = null; stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
     try { Object.keys(localStorage).filter((k) => k.indexOf("ml:") === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
     $("lockupTitle").textContent = t("appName"); $("lockupMeta").innerHTML = "";
+    const wOut = $("welcomeLine"); if (wOut) { wOut.innerHTML = ""; wOut.classList.add("hidden"); }
+    const ebOut = document.querySelector("#lockup .eyebrow"); if (ebOut) ebOut.classList.remove("hidden");
     alertBox("employeeAlert", null); alertBox("adminAlert", null);
     showView("viewLogin");
   });

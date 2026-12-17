@@ -137,6 +137,11 @@ body {
 .person-lockup .eyebrow {
   margin: 0; font-size: var(--fs-xs); color: #9fb6d1; letter-spacing: .04em;
 }
+.person-lockup .welcome {
+  margin: 3px 0 0; font-size: var(--fs-sm); color: #cddced; line-height: var(--lh-tight);
+  overflow-wrap: anywhere; text-wrap: pretty;
+}
+.person-lockup .welcome .welcome-name { color: #fff; font-weight: 800; font-size: var(--fs-md); }
 .person-lockup h1 {
   margin: 2px 0 0; font-size: var(--fs-2xl); line-height: var(--lh-tight);
   font-weight: 700; letter-spacing: -.01em;
