@@ -139,3 +139,51 @@ cost, the client gave up at 15s and told the employee «الخادم بطيء».
 - While a biometric flow runs, the other button on the same form is disabled too, so the
   screen never looks frozen and a second tap cannot queue behind the first.
 - Version markers: app.js?v=64, footer «نسخة 64», sw cache metro-leaves-v25.
+
+## Backend v25 + site v65 (2026-12-17 10:45) — sessions made durable, service worker made strict
+
+Reviewer point 1: a session lived only in CacheService, and cache entries can be evicted
+early, so an admin could be thrown back to the login screen mid-work and an employee could
+be told his session ended while enrolling.
+
+- Session records now live in script properties as the source of truth and in the cache as
+  a fast path: `sess:<token>` = {id, name, at} for an employee, `asess:<token>` = {name,
+  primary, at} for an admin. `SESS_HOURS = 6`, matching the old cache TTL.
+- `resumeByToken` / `resumeAdminToken`: cache first, then the property record, then the
+  age check; a hit from properties re-primes the cache. An expired record is deleted from
+  both stores. Records written by v24 (no `at`) are adopted as fresh once, so nobody was
+  logged out by the deploy.
+- `sweepSessions()` runs once per sign-in: one `getProperties()` read, deletes anything
+  past six hours. `issueToken` and `issueAdminToken` both call it.
+- The `resume` action rebuilds the full employee from the sheet, because the session
+  record no longer carries the whole record (badge and name only).
+- Challenges stay in the cache: five minutes, single use, losing one costs a tap.
+- Quota cost: one extra property write per sign-in, one `getProperties()` per sign-in, one
+  property read only on a cache miss. A record is ~53 bytes.
+
+Reviewer point 2: `sw.js` cached any same-origin GET response and served it cache-first,
+without checking status or type, so a captive-portal page answering 200 with HTML could be
+stored in place of app.js and served until the next version bump.
+
+- `storable(req, res)` now requires: `res.ok`, `res.type === 'basic'`, `!res.redirected`,
+  and a content type that matches the requested asset (js/css/json/image; HTML only for
+  HTML requests, and HTML is refused for anything else).
+- Navigations stay network-first with the cached index.html as the offline fallback, and
+  are never stored.
+- `manifest.json`, `icon-192.png`, `icon-512.png` and `logo_metro_leaves.jpg` now carry
+  `?v=65` in both `index.html` and the ASSETS list, so a stale copy cannot survive a bump.
+- Version markers: app.js?v=65, footer «نسخة 65», sw cache metro-leaves-v26.
+
+Proofs run on the live deployment (diagnostic functions saved in the editor only, never
+published, removed afterwards):
+- cache entry wiped by hand: `resume` still answered ok with badge 99999, `wa_register_begin`
+  still issued a challenge, and the next state read showed the cache re-primed from
+  properties (cache=53 prop=53).
+- record aged seven hours: `resume` and `wa_register_begin` both answered expired, and the
+  record was deleted (cache=0 prop=0).
+- `wa_register_finish` with a junk credential answered `bad_origin`, not expired: the
+  enrolment path accepts a session whose cache entry is gone.
+
+Note for next time: the Apps Script editor cannot take a ~190 KB paste through the browser
+(it hung the tab twice). Set the Monaco model programmatically, then use the Save and
+Publish buttons; verify with `monaco.editor.getModels()[0].getValueLength()`.
