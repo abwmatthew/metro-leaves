@@ -1,12 +1,11 @@
 === FILE 2 of 6: index.html ===
-Deployed as front end v64.
+Deployed as front end v66 (loads app.js?v=66).
 The single page: login, employee view, admin panel.
 
 Part of the metro-leaves source bundle, generated 2026-12-17 (Africa/Cairo).
-Deployed versions: front end v64, backend v24.
-Two values replaced in this copy: the support phone number is shown as 0000000000, and one employee name inside a comment reads «مثال».
+Deployed versions: front end v66, backend v25.
+One value replaced in this copy: the support phone number in the WhatsApp and call links in index.html is shown as 0000000000.
 ==============================================================================
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
@@ -18,9 +17,9 @@ Two values replaced in this copy: the support phone number is shown as 000000000
 <meta name="apple-mobile-web-app-title" content="رصيد الإجازات" />
 <meta name="description" content="الاستعلام عن رصيد الإجازات للعاملين بالإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين - مترو الأنفاق" />
 <title>رصيد الإجازات — مترو الأنفاق</title>
-<link rel="manifest" href="manifest.json" />
-<link rel="icon" type="image/png" href="icon-192.png" />
-<link rel="apple-touch-icon" href="icon-192.png" />
+<link rel="manifest" href="manifest.json?v=66" />
+<link rel="icon" type="image/png" href="icon-192.png?v=66" />
+<link rel="apple-touch-icon" href="icon-192.png?v=66" />
 <link rel="stylesheet" href="styles.css?v=29" />
 </head>
 <body>
@@ -28,7 +27,7 @@ Two values replaced in this copy: the support phone number is shown as 000000000
 <header class="masthead">
   <div class="masthead-bar">
     <div class="brandmark">
-      <img src="logo_metro_leaves.jpg" alt="شعار مترو الأنفاق" />
+      <img src="logo_metro_leaves.jpg?v=66" alt="شعار مترو الأنفاق" />
       <div class="brandmark-text">
         <p class="org"><span class="org-long" data-i18n="orgShort">الإدارة العامة للإعلام والعلاقات العامة</span><span class="org-short" data-i18n="orgTiny">الإعلام والعلاقات العامة</span></p>
         <p class="sub" data-i18n="orgSub">الشركة المصرية لإدارة وتشغيل مترو الأنفاق</p>
@@ -78,7 +77,7 @@ Two values replaced in this copy: the support phone number is shown as 000000000
       <div class="field">
         <label for="identifier" data-i18n="identifierLabel">رقم البصمة أو رقم التليفون</label>
         <input id="identifier" name="identifier" type="text" inputmode="numeric" autocomplete="username"
-               placeholder="22373" aria-describedby="identifierHint" required />
+               placeholder="3311" aria-describedby="identifierHint" required />
         <p class="hint" id="identifierHint" data-i18n="identifierHint">اكتب رقم البصمة، أو رقم التليفون اللي سجلته أول مرة.</p>
       </div>
       <div class="field">
@@ -187,7 +186,7 @@ Two values replaced in this copy: the support phone number is shown as 000000000
   </section>
 
   <p class="foot" data-i18n="foot">الإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين · نظام الاستعلام الذاتي</p>
-  <p class="foot" id="buildTag" style="opacity:.6;font-size:11px;letter-spacing:.3px">نسخة 64</p>
+  <p class="foot" id="buildTag" style="opacity:.6;font-size:11px;letter-spacing:.3px">نسخة 66</p>
 </main>
 
 <div class="installbar hidden" id="installBar">
@@ -198,6 +197,6 @@ Two values replaced in this copy: the support phone number is shown as 000000000
   </button>
 </div>
 
-<script src="app.js?v=64"></script>
+<script src="app.js?v=66"></script>
 </body>
 </html>
