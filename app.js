@@ -1193,7 +1193,9 @@ function renderDiag() {
   const platform = (BIO_SUPPORTED ? "مدعومة" : "غير مدعومة");
   let mine = null;
   try { mine = (state.admins || []).find((a) => state.me && a.name === state.me.name) || null; } catch (e) {}
-  const bio = mine ? (mine.biometric ? "مسجلة" : "غير مسجلة") : "غير معروف";
+  // «غير معروف» بس وقت التحميل الحقيقي؛ بعد ما البيانات توصل لازم تقول مسجلة أو لأ
+  const bio = mine ? (mine.biometric ? "مسجلة" : "غير مسجلة")
+    : ((state.me && state.me.name) ? "مش معروف" : "لسه بيتحمّل");
   const me = state.me && state.me.name ? state.me.name : "—";
   const secure = (window.isSecureContext ? "نعم" : "لا");
   el.textContent = "تشخيص · الملف " + ML_BUILD +
@@ -1295,10 +1297,12 @@ function showAdminBioCard() {
   if (!host) return;
   host.innerHTML = "";
   if (!BIO_SUPPORTED) return;
-  // مش محتاجين اسم المسؤول عشان نعرض العرض: السيرفر عارف مين اللي بيسأل.
-  // كان الاعتماد على state.me هو اللي بيمنع الكارت إنه يظهر لو تحميل بيانات اللوحة اتأخر.
-  const mine = state.me ? (state.admins || []).find((a) => a.name === state.me.name) : null;
-  if (mine && mine.biometric) return;
+  // الكارت ما يترسمش غير لما نعرف حالة البصمة فعلاً: قبل كده كان بيظهر لحظة
+  // وبعدين يختفي أول ما البيانات توصل، وده اللي كان بيبان كأنه عرض وهمي
+  if (!state.me || !state.me.name) return;
+  const mine = (state.admins || []).find((a) => a.name === state.me.name);
+  if (!mine) return;
+  if (mine.biometric) return;
   host.innerHTML = `<div class="card">
     <div class="card-head"><h2 class="card-title">${esc(t("bioOfferTitle"))}</h2></div>
     <p class="card-note">${esc(t("admBioOfferBody"))}</p>
