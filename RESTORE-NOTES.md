@@ -353,3 +353,13 @@ What was actually wrong, and what changed in backend v29 / site v69:
 What is still on the critical path and cannot be removed client-side: the challenge. The passkey
 prompt cannot start without `wa_begin`, so that request (3.8-6.9 s measured) sits in front of every
 paint. The prefetch hides it only when he pauses on the login screen before tapping.
+
+### Measured after v69 / backend v29 (2026-12-17 17:57, browser, live deployment)
+Code-login pass, which runs the same `bootPayload` the passkey finish now returns:
+prefetch `admin_wa_begin` 6.1 s, then `admin_boot` **8.5 s** starting 1 ms after the tap — one request,
+month card already filled with its six rows from the same payload, no pill left, `ml:admin` written.
+So in the passkey path the pill now clears on the finish response, and the felt time from the prompt
+completing to a clean panel is the finish request itself: **6.5 s and 8.5 s** in the last two runs,
+against roughly 10-12 s before (finish, then a duplicate `admin_boot`, then `admin_month`).
+Not measurable here: the real passkey press. The cloud browser holds no passkey for this site, so the
+number above is the identical payload's cost, not a phone measurement.
