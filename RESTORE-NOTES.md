@@ -432,3 +432,104 @@ Do not send another test; there is nothing left to prove and it is a notificatio
 Note for later: the scheduled seven-day renewal push has nobody to fire for until December 2027 —
 the two contract renewals on 2026/12/18 pass their seven-day mark on 2026/12/11, and the only
 2027-01-01 renewal is permanent staff, whom `empRenewalReminders` skips by design.
+
+## The five leave-type columns are named (2026-12-18 00:04)
+
+`Employees!G1:I1` were empty, so the app knew only two leave types (E «إعتيادى», F «عارضه») and
+ignored the three columns to their right. They now read **مرضى، بالخصم، استثنائية** (the archive's
+own spelling; the app displays مرضى as مرضي through the same ى→ي it already applies to إعتيادى).
+
+The names are not a guess. The owner's own archive (مدة وجود, 178 letters, Jan 2023 - Aug 2026) has
+585 presence tables whose headers are exactly اعتيادي، عارضة، مرضى، بالخصم، استثنائية in that order;
+227 tables carry only the first three, 176 only the first two, and no table uses a different set or a
+different order. E and F already match the first two, so G/H/I take the rest in order.
+
+What the app does with a header name: `buildEmployee` walks E..I positionally (`MAX_TYPES = 5`,
+`TYPES_START_COL = 5`) and takes each type's name from the header row; there is no hardcoded list.
+Only two names matter to code — `CARRY_TYPE = 'اعتيادى'` (the only type that carries over at renewal,
+compared through `normType`, so hamza and final yaa do not matter) and `SICK_TYPE = 'مرضي'` (the note
+type that never touches a balance).
+
+**Trap avoided:** `NAMES.deducted = ['أجازة بالخصم', 'اجازة بالخصم', 'بالخصم']` and `colIndex` returns
+the leftmost exact match. Naming H «أجازة بالخصم» would have bound `deducted` to H (empty) instead of
+M, blanking every employee's «أجازة بالخصم» figure. H is «بالخصم», which does not collide; M still
+binds to column M.
+
+Measured before and after, live, from the panel payload in the browser (not from a call returning ok):
+- 22373 جورج عياد: before إعتيادي 30/15/15، عارضه 7/7/0، previous 8، deducted 0 — after identical,
+  plus three empty types.
+- 13202 كريم سامى: before إعتيادي 21/5/16، عارضه 7/3/4، previous 65، deducted 0 — after identical,
+  plus the same three empty types.
+- The whole A1:P7 diff across the write is G1/H1/I1 only.
+
+Consequence to expect: every employee now shows three extra leave rows reading «—» (admin detail,
+employee screen, printed statement) and the month «تسجيل سابق» type list gains بالخصم and
+استثنائية. No number changes anywhere, and `adminAdjust` answers `empty_type` on an empty cell, so an
+accidental +/- cannot write anything. It goes away when real numbers land.
+
+Also seen while measuring, not investigated and not touched: the automatic renewal that fired tonight
+for 10483 and 13196 wrote renewal dates of 2027/12/17 for renewals due 2026/12/18 — a day early, most
+likely the Apps Script project timezone (Cairo) against the spreadsheet's own timezone. Each renewal
+will inherit the drift.
+
+## Badge matching for the import (2026-12-18 00:05)
+
+The archive gives a name and five day counts; a badge appears only in the 6-column attendance letters.
+25 of the 88 usable names have a badge anywhere, 63 have none.
+
+Fuzzy matching cannot bridge the 63: 60 of them share two or more name tokens with a person who does
+have a badge (احمد محمد…), so token overlap identifies nobody. Only exact normalised full-name
+equality is safe, and it adds nothing here.
+
+Routes, best first:
+1. His HR/payroll badge list — one column, 63 names, no guessing.
+2. A tab «الأسماء» in the same sheet: الاسم في الملف | البصمة | ملاحظة, prefilled with the 88 names
+   and the 25 badges the letters prove. The import resolves names through it and refuses any name
+   whose badge is empty or duplicated, listing it in المرفوض instead of inventing one. Employees
+   keeps its current columns.
+3. Import nobody until each person exists in the app — but the app's key is the badge, so a new
+   employee needs one from him anyway (only 6 employee rows exist today).
+
+The same tab can carry a «متوقف» flag: the 88 names span Jan 2023 - Aug 2026 and include people who
+may have left, and the import should not create employees for them.
+
+## Renewal dates landed a day early (2026-12-18 00:12) — backend v31
+
+The two renewals that fired at 00:03 tonight wrote 2027/12/17 into K for renewals due 2026/12/18.
+Cause, measured, not guessed:
+
+- `Spreadsheet.getSpreadsheetTimeZone()` returns **empty** for this sheet, while the sheet's own
+  File → Settings dialog displays «(GMT+02:00) القاهرة». The property, not the dialog, is what Apps
+  Script uses.
+- The project timezone is Africa/Cairo and the runtime honours it (`new Date()` at 00:08 local was
+  2026-12-17T22:08Z, `getDate()` 18, `getHours()` 0).
+- With an empty sheet timezone, Apps Script converts a Date to a cell value **using UTC**.
+  `autoRenewPass` did `setValue(nextDate)` with nextDate = Cairo midnight of 2027-12-18 =
+  2027-12-17T22:00Z, so the cell stored 22:00 on the 17th and displays 2027/12/17.
+- Everything else agreed with the intended date: `dateOnly` gave 2027-12-18 (الحركة rows carry
+  `auto:10483:2027-12-18:0`, السجل says «التجديد الجديد: 2027-12-18»), and the app reads the cell back
+  as the 18th (365 days). Only the sheet's display was wrong, and it does not compound: the next
+  renewal reads the Date's Cairo components.
+- The four older K cells are text; only the two written tonight are Date objects. `stampCell()`
+  already avoids this for the time columns («الجدول يقرأ النص كتاريخ فيزيحه بساعتين»); the renewal
+  write was the one place that passed a Date.
+
+Fix (v31): `sheetTz()` (sheet tz, falling back to the script tz when empty), `ymdOf()` (a cell's
+calendar day from text or Date, no timezone arithmetic), `ymdText`/`ymdIso`, `nextYearYmd` (29 Feb →
+28). `dateOnly` and `daysUntil` compute on that calendar, and `autoRenewPass` writes the new date as
+text ("'yyyy/M/d") like the rest of the column, so no conversion can shift it. Payload shape
+unchanged, so the v72 client is unaffected.
+
+Test: `testRenewalAnchor` (in the project) covers a text anchor, a Date cell, a 23:59 Cairo moment,
+29 February, and a real write/read round trip on the scratch sheet, plus the guard that a Date cell
+shows a day early while the sheet timezone is empty. It refuses to run against the live sheet id.
+Passed 2026-12-18 00:10:08.
+
+Not done, on purpose: the two wrong K cells (10483, 13196) were left as they are — the owner is
+being asked whether he wants them corrected. The sheet's own timezone was left empty; setting it to
+Cairo would fix the display globally but would also correct those two cells, i.e. it is the same
+correction.
+
+Two other notes from tonight: the active deployment's description said "backend v30" while it served
+version 29 (version 30 is the abandoned split, archived), and `Employees!G1:I1` were named
+مرضى / بالخصم / استثنائية from the archive's own five headers (see the section above).

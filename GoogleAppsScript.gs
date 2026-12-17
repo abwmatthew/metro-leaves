@@ -302,21 +302,52 @@ function pad2(n) {
   return (n < 10 ? '0' : '') + n;
 }
 
+// ---------- تقويم الخلية: اليوم والشهر والسنة زي ما هما مكتوبين في الجدول
+// الشيت ده getSpreadsheetTimeZone بيرجّع فيه فاضي، وساعتها Apps Script بيحوّل الـ Date بـ UTC،
+// فأي Date بيتكتب في خلية بيظهر يوم قبل. الحساب هنا بالتقويم، مش باللحظة.
+function sheetTz() {
+  var tz = '';
+  try { tz = String(spreadsheet().getSpreadsheetTimeZone() || ''); } catch (e) { tz = ''; }
+  return tz || Session.getScriptTimeZone() || 'Africa/Cairo';
+}
+
+function ymdOf(value) {
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) return null;
+    var p = Utilities.formatDate(value, sheetTz(), 'yyyy/M/d').split('/');
+    return { y: Number(p[0]), m: Number(p[1]), d: Number(p[2]) };
+  }
+  var t = cellText(value);
+  if (!t) return null;
+  var m = t.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+  if (m) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+  var d = new Date(t);
+  if (isNaN(d.getTime())) return null;
+  var q = Utilities.formatDate(d, sheetTz(), 'yyyy/M/d').split('/');
+  return { y: Number(q[0]), m: Number(q[1]), d: Number(q[2]) };
+}
+
+function ymdText(v) { return v ? v.y + '/' + v.m + '/' + v.d : ''; }
+function ymdIso(v) { return v ? v.y + '-' + pad2(v.m) + '-' + pad2(v.d) : ''; }
+function isLeapYear(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+
+// نفس اليوم من السنة الجاية، و29 فبراير في سنة مش كبيسة يبقى 28
+function nextYearYmd(v) {
+  if (!v) return null;
+  var y = v.y + 1, m = v.m, d = v.d;
+  if (m === 2 && d === 29 && !isLeapYear(y)) d = 28;
+  return { y: y, m: m, d: d };
+}
+
 function dateOnly(value) {
-  if (!value) return '';
-  var d = (value instanceof Date) ? value : new Date(value);
-  if (isNaN(d.getTime())) return '';
-  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  var v = ymdOf(value);
+  return v ? ymdIso(v) : '';
 }
 
 function daysUntil(value) {
-  if (!value) return null;
-  var d = (value instanceof Date) ? value : new Date(value);
-  if (isNaN(d.getTime())) return null;
-  var today = new Date();
-  var a = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-  var b = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  return Math.round((a - b) / 86400000);
+  var a = ymdOf(value), t = ymdOf(new Date());
+  if (!a || !t) return null;
+  return Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(t.y, t.m - 1, t.d)) / 86400000);
 }
 
 function colIndex(header, names, fallback) {
@@ -1043,10 +1074,16 @@ function isPermanentContract(emp) {
   return normType(emp && emp.contractType) === normType('عمالة دائمة');
 }
 
+// تاريخ التجديد الجاي كتقويم، بيتقرا من الخلية نفسها (نص أو Date) من غير أي تحويل مناطق زمنية
+function renewalAnchor(value) {
+  var v = ymdOf(value);
+  if (!v) v = ymdOf(new Date());
+  return nextYearYmd(v);
+}
+
 function renewalNext(current) {
-  var cur = (current instanceof Date) ? current : new Date(current);
-  if (!cur || isNaN(cur.getTime())) cur = new Date();
-  return new Date(cur.getFullYear() + 1, cur.getMonth(), cur.getDate());
+  var v = renewalAnchor(current);
+  return new Date(v.y, v.m - 1, v.d);
 }
 
 // بيدوّر على الصفوف اللي تاريخ تجديدها جاء، ويجدّدها. بيرجع ملخص للعرض والسجل.
@@ -1068,8 +1105,9 @@ function autoRenewPass() {
     try {
       var id = digitsOnly(row[book.cols.id]);
       var name = cellText(row[book.cols.name]);
-      var nextDate = renewalNext(row[book.cols.renewal]);
-      var stamp = dateOnly(nextDate);
+      var nextYmd = renewalAnchor(row[book.cols.renewal]);
+      var nextDate = new Date(nextYmd.y, nextYmd.m - 1, nextYmd.d);
+      var stamp = ymdIso(nextYmd);
       // حارس التكرار: لو الحركة بتاعت النهارده اتكتبت قبل كده، الصف ده اتعمل خلاص
       if (moveExists('auto:' + id + ':' + stamp + ':0')) continue;
       var carryTotal = 0;
@@ -1103,7 +1141,8 @@ function autoRenewPass() {
         prevOldVal = prevOld;
         book.sheet.getRange(r + 1, book.cols.previous + 1).setValue(String(prevOld + carryTotal));
       }
-      book.sheet.getRange(r + 1, book.cols.renewal + 1).setValue(nextDate);
+      // نص صريح زي باقي صفوف العمود: الـ Date هنا بيتحوّل بـ UTC فيظهر يوم قبل
+      book.sheet.getRange(r + 1, book.cols.renewal + 1).setValue("'" + ymdText(nextYmd));
       // إشعار التجديد اللي الموظف بيشوفه أول ما يفتح التطبيق بعد التجديد.
       // بيتكتب مرة واحدة مع التجديد، وبيتمسح أول عرض ليه.
       try {
@@ -1231,7 +1270,7 @@ function seedPrimaryAdmin() {
       return 'updated ' + name;
     }
   }
-  sheet.appendRow([name, storeCode(code), true, true, new Date()]);
+  sheet.appendRow([name, storeCode(code), true, true, dateOnly(new Date())]);
   return 'created ' + name;
 }
 
@@ -1434,7 +1473,7 @@ function adminAdd(req, who) {
     if (cellText(values[r][0]) === name) return jsonResponse({ status: 'name_taken' });
   }
   if (adminCodeTaken(code, -1)) return jsonResponse({ status: 'code_taken' });
-  sheet.appendRow([name, storeCode(code), true, false, new Date()]);
+  sheet.appendRow([name, storeCode(code), true, false, dateOnly(new Date())]);
   logAction(who, 'إضافة مسؤول', name, '');
   return jsonResponse({ status: 'ok' });
 }
@@ -1503,7 +1542,8 @@ function adminArchive(req, who) {
   for (var h = 0; h < want.length; h++) {
     if (cellText(head[h]) !== cellText(want[h])) archive.getRange(1, h + 1).setValue(want[h]);
   }
-  archive.appendRow(row.values.concat([new Date(), who.name]));
+  // نص صريح مش Date: الشيت من غير منطقة زمنية وApps Script بيحوّل الـ Date بـ UTC
+  archive.appendRow(row.values.concat([stampCell(), who.name]));
   book.sheet.deleteRow(row.index + 1);
   clearLock(id);
   props().deleteProperty(seenKey(id));
@@ -5087,3 +5127,46 @@ var WAP256 = (() => {
 */
 
 
+
+
+// ---------- اختبار تاريخ التجديد (اللي كان بيحصل: الخلية تتكتب Date فيظهر يوم قبل)
+// شيت التجارب، مش شيت الشغل. الاختبار بيرفض يشتغل لو الحدّين اتساووا.
+var TEST_SHEET_ID = '1PKeJOh6eql3VKN5UI-dFZ8xh3qQzWgxrKS0J1tJ96OQ';
+
+function testRenewalAnchor() {
+  var fails = [];
+  function eq(name, got, want) {
+    if (String(got) !== String(want)) fails.push(name + ': got ' + got + ' | want ' + want);
+  }
+  // 1) نص في الخلية
+  eq('text anchor', ymdText(nextYearYmd(ymdOf('2026/12/18'))), '2027/12/18');
+  // 2) خلية Date زي اللي اتكتبت غلط: منتصف ليل القاهرة = 22:00Z
+  eq('date cell', ymdIso(ymdOf(new Date(2027, 11, 18, 0, 0, 0))), '2027-12-18');
+  // 3) لحظة متأخرة في القاهرة (23:59) تفضل نفس اليوم
+  eq('late night', ymdText(nextYearYmd(ymdOf(new Date(2026, 11, 18, 23, 59, 0)))), '2027/12/18');
+  // 4) 29 فبراير
+  eq('leap day', ymdText(nextYearYmd(ymdOf('2028/2/29'))), '2029/2/28');
+  // 5) الكتابة والقراءة من جدول حقيقي
+  if (TEST_SHEET_ID === SPREADSHEET_ID) {
+    fails.push('refusing: TEST_SHEET_ID is the live sheet');
+  } else {
+    var ss = SpreadsheetApp.openById(TEST_SHEET_ID);
+    var sh = ss.getSheetByName('اختبار التاريخ') || ss.insertSheet('اختبار التاريخ');
+    var want = nextYearYmd(ymdOf('2026/12/18'));
+    sh.getRange('A1').setNumberFormat('@');
+    sh.getRange('A1').setValue("'" + ymdText(want));
+    var back = sh.getRange('A1').getValue();
+    eq('stored as text', back instanceof Date, false);
+    eq('displayed date', sh.getRange('A1').getDisplayValue(), ymdText(want));
+    eq('app reads it back', dateOnly(back), ymdIso(want));
+    // ولو اتكتب Date، بيتقرا صح في التطبيق بس بيظهر في الشيت يوم قبل: ده السبب
+    if (!spreadsheet().getSpreadsheetTimeZone()) {
+      sh.getRange('A2').setNumberFormat('yyyy/M/d');
+      sh.getRange('A2').setValue(new Date(want.y, want.m - 1, want.d));
+      eq('a Date cell shows a day early (the bug)', sh.getRange('A2').getDisplayValue(), '2027/12/17');
+    }
+  }
+  var msg = fails.length ? ('FAIL ' + fails.length + ': ' + fails.join(' || ')) : 'PASS all renewal-anchor tests';
+  Logger.log(msg);
+  return msg;
+}
