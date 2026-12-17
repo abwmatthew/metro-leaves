@@ -14,10 +14,11 @@ mobile (الموبايل). --live asks the deployed web app for the current shee
 
 Exit code 0 when every row is loadable, 2 when some rows must be held back.
 """
-import argparse, csv, json, re, sys, urllib.request
+import argparse, csv, json, os, re, sys, urllib.request
 
-EXEC = ("https://script.google.com/macros/s/"
-        "AKfycbyILGGkn8kpYNC06bWpTZQ0hlSiR5y7oOCxn-Ia68gf92Iwd6x9YoPr6k4zurFb-TlioQ/exec")
+# The web app URL is not stored in the repo: it belongs to the live deployment and
+# changes when a deployment is replaced. Pass it with --exec or set LEAVES_EXEC.
+EXEC = None
 COLS = {
     "fingerprint": ("fingerprint", "البصمة", "id"),
     "name": ("name", "الاسم"),
@@ -64,7 +65,13 @@ def main():
     ap.add_argument("--csv")
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--admin-code")
+    ap.add_argument("--exec", default=os.environ.get("LEAVES_EXEC", ""))
     args = ap.parse_args()
+
+    global EXEC
+    if not args.exec:
+        sys.exit("pass --exec URL (or set LEAVES_EXEC) to the deployed web app")
+    EXEC = args.exec
 
     if args.csv:
         with open(args.csv, encoding="utf-8-sig", newline="") as fh:
