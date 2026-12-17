@@ -1330,7 +1330,7 @@ async function doAdminBioEnroll() {
           authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }
         }
       });
-    } catch (e) { alertBox("adminAlert", "error", t("bioCancelled")); return; }
+    } catch (e) { alertBox("adminAlert", "error", t("bioCancelled") + " [" + (e && e.name ? e.name : "?") + "]"); return; }
     if (!cred) { alertBox("adminAlert", "error", t("bioCancelled")); return; }
     const res = cred.response;
     const done = await api({
@@ -1345,9 +1345,10 @@ async function doAdminBioEnroll() {
       await loadAdminSide();
       return;
     }
-    alertBox("adminAlert", "error", t("bioEnrollFailed"));
+    // كود الخادم في الرسالة: عشان نعرف السبب من غير تخمين
+    alertBox("adminAlert", "error", t("bioEnrollFailed") + " [" + (done.status || "?") + "]");
   } catch (err) {
-    alertBox("adminAlert", "error", errorText(err));
+    alertBox("adminAlert", "error", errorText(err) + " [" + (err && err.kind ? err.kind : "?") + "]");
   } finally {
     setBusy(btn, false);
   }
