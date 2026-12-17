@@ -293,7 +293,11 @@ Lesson: the version is the combobox value («الإصدار N بتاريخ ...»
   wall 12.0 s, panel visible 6.4 s after the tap.
 - After the memoization deploy (backend v27), four runs: admin_boot 4.3 / 8.4 / 6.3 / 7.5 s,
   admin_month 4.2 / 4.5 / 4.9 / 3.6 s, wall 8.6 / 12.9 / 11.3 / 11.1 s.
-- After merging the month into admin_boot (backend v28 + client v68): one request, measured below.
+- After merging the month into admin_boot (backend v28 + client v68), one run at 16:48: **one**
+  request instead of two. admin_boot 6.5 s, panel visible 6.5 s after the tap, and the month card
+  already rendered with its six rows from the same payload (no admin_month call at all). The
+  prefetch that runs while the code is being typed took 6.9 s in that same run, so the platform was
+  on the slow side; expect the single request to land anywhere in the 4-8 s band.
 - Honest reading: a single Apps Script request on this account costs anywhere from 1.5 s to 8.4 s,
   so the memoization is inside the noise. The structural wins are real (4 calls → 1: 21 s → ~10 s);
   the 9.63 s in the earlier note was a good sample, not a floor. Reliable sub-3 s is not reachable on
