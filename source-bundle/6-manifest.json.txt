@@ -1,0 +1,26 @@
+=== FILE 6 of 6: manifest.json ===
+Deployed as front end v64.
+PWA manifest.
+
+Part of the metro-leaves source bundle, generated 2026-12-17 (Africa/Cairo).
+Deployed versions: front end v64, backend v24.
+Two values replaced in this copy: the support phone number is shown as 0000000000, and one employee name inside a comment reads «مثال».
+==============================================================================
+
+{
+  "name": "رصيد الإجازات",
+  "short_name": "رصيد الإجازات",
+  "description": "الاستعلام عن رصيد الإجازات للعاملين بالإدارة العامة للإعلام والعلاقات العامة وخدمة المواطنين - مترو الأنفاق",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b2a4a",
+  "theme_color": "#0b2a4a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
