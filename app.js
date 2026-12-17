@@ -148,6 +148,7 @@ const I18N = {
     errSlow: "الخادم بطيء في الرد الآن. انتظر لحظة ثم اضغط دخول مرة أخرى.",
     errServer: "حدث خطأ في الخادم ولم يتم تنفيذ الطلب. جرّب مرة أخرى، وإذا تكرر كلّم المسؤول.",
     errAdminPass: "كود المسؤول غير صحيح.",
+    errAdminPassEmpty: "اكتب الكود الأول.",
     errLoad: "تعذّر تحميل قائمة الموظفين. اسحب للتحديث أو أعد المحاولة.",
     okPassChanged: (name) => `تم تحديث كود ${name}.`,
     okPassCleared: (name) => `تم تصفير كود ${name}، وسيُنشئ كوداً جديداً عند دخوله القادم.`,
@@ -405,6 +406,7 @@ const I18N = {
     errSlow: "The server is slow right now. Wait a moment and press sign in again.",
     errServer: "The server could not complete the request. Try again, and tell the administrator if it repeats.",
     errAdminPass: "That administrator code is not correct.",
+    errAdminPassEmpty: "Type the code first.",
     errLoad: "Could not load the employee list. Try again.",
     okPassChanged: (name) => `${name}'s code was updated.`,
     okPassCleared: (name) => `${name}'s code was cleared. They will create a new one next time.`,
@@ -633,7 +635,9 @@ const state = {
   sortLow: false,
   query: "",
   firstEntry: null,
-  adminCode: readAdminCode(),
+  // الكود المحفوظ مش بيتبعت لوحده عند الفتح: إعادة إرسال كود قديم كانت بتطلع رسالة
+  // "كود غلط" من غير ما الشخص يكتب حاجة. الجلسة بتبدأ من شاشة الدخول دايماً.
+  adminCode: "",
   adminToken: "",
   me: null,
   token: "",
@@ -1541,7 +1545,8 @@ async function doAdminLogin(e) {
   e.preventDefault();
   alertBox("adminLoginAlert", null);
   const adminCode = $("adminPass").value.trim();
-  if (!adminCode) { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
+  // خانة فاضية مش "كود غلط": الكود مش بيتبعت أصلاً، والرسالة القديمة كانت بتضلّل
+  if (!adminCode) { alertBox("adminLoginAlert", "error", t("errAdminPassEmpty")); return; }
   const btn = $("adminLoginSubmit");
   setBusy(btn, true);
   $("adminList").innerHTML = skeleton(3);
@@ -1564,22 +1569,7 @@ async function doAdminLogin(e) {
     setBusy(btn, false);
   }
 }
-/* رجوع التاب بعد ريفرش أو قتل أندرويد: نجرب الكود المحفوظ، ولو مرفوض api بترجّعنا للدخول */
-async function restoreAdminSession() {
-  if (!state.adminCode) return;
-  $("adminList").innerHTML = skeleton(3);
-  try {
-    const data = await api({ action: "admin_list", adminCode: state.adminCode });
-    if (!data || data.status !== "ok") return;
-    state.adminEmployees = data.employees || [];
-    showView("viewAdmin");
-    renderAdmin();
-    await loadAdminSide();
-    loadMonth(state.month);
-    startFeed();
-    syncPush();
-  } catch (err) {}
-}
+/* الكود المحفوظ للتاب بس، ومش بيتبعت لوحده بعد الريفريش (شوف adminCode فوق) */
 
 /* العمالة الدائمة مش بتاخد تنبيهات تجديد خالص: بيتجددوا أول السنة وكلنا عارفين.
    نوع التعاقد الفاضي بيتعامل كأنه متعاقد، عشان محدش يسقط من التنبيه بالغلط. */
@@ -2460,5 +2450,5 @@ showBioLoginButton();
   } catch (e) {}
 })();
 installPrompt();
-if (state.adminCode) restoreAdminSession();
+// لا إعادة إرسال تلقائية لكود محفوظ بعد الريفريش
 if ("serviceWorker" in navigator && !location.pathname.includes("/preview/")) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
