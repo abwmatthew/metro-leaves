@@ -825,8 +825,11 @@ function renderEmployee() {
     (emp.mobile ? `<span>${t("mobile")}: <b class="num">${esc(fmtNum(emp.mobile))}</b></span>` : "");
   $("leavesList").innerHTML = emp.leaves.map(leaveCard).join("");
   const facts = [];
-  facts.push([t("renewal"), emp.renewalDate ? esc(fmtDate(emp.renewalDate)) : t("notGiven")]);
-  if (emp.renewalInDays !== null && emp.renewalInDays !== undefined) facts.push([t("renewalIn"), t("renewDue", emp.renewalInDays)]);
+  // العمالة الدائمة: مفيش قسم تجديد أصلاً، مش صف فاضي ولا شرطة
+  if (!isPermanent(emp)) {
+    facts.push([t("renewal"), emp.renewalDate ? esc(fmtDate(emp.renewalDate)) : t("notGiven")]);
+    if (emp.renewalInDays !== null && emp.renewalInDays !== undefined) facts.push([t("renewalIn"), t("renewDue", emp.renewalInDays)]);
+  }
   facts.push([t("previous"), emp.previousBalance === "" ? t("notGiven") : `<span class="num">${esc(fmtNum(emp.previousBalance))}</span>`]);
   facts.push([t("deducted"), emp.deducted === "" ? t("notGiven") : `<span class="num">${esc(fmtNum(emp.deducted))}</span>`]);
   facts.push([t("contract"), emp.contractType || t("notGiven")]);
@@ -1588,9 +1591,15 @@ async function doAdminLogin(e) {
 
 /* العمالة الدائمة مش بتاخد تنبيهات تجديد خالص: بيتجددوا أول السنة وكلنا عارفين.
    نوع التعاقد الفاضي بيتعامل كأنه متعاقد، عشان محدش يسقط من التنبيه بالغلط. */
+// نفس تطبيع السيرفر بالحرف: أ/إ/آ ← ا، ى ← ي، تشكيل يتشال، وكل المسافات تتشال.
+// قبل كده كان مقارنة حرفية، فأي خانة مكتوبة بإيد مختلفة كانت هتعدّي من غير ما ناخد بالنا.
+function normContract(v) {
+  return String(v == null ? "" : v)
+    .replace(/[أإآ]/g, "ا").replace(/ى/g, "ي")
+    .replace(/[\u064B-\u0652]/g, "").replace(/\s+/g, "").trim();
+}
 function isPermanent(emp) {
-  const c = String((emp && emp.contractType) || "").trim();
-  return c === "عمالة دائمة";
+  return normContract(emp && emp.contractType) === normContract("عمالة دائمة");
 }
 function renewSoon(emp) { return !isPermanent(emp) && typeof emp.renewalInDays === "number" && emp.renewalInDays >= 0 && emp.renewalInDays <= 30; }
 function visibleEmployees() {
@@ -1647,8 +1656,8 @@ function personCard(emp) {
           `</dd></div>`).join("")}
         <div><dt>${t("previous")}</dt><dd class="num">${emp.previousBalance === "" ? t("notGiven") : esc(fmtNum(emp.previousBalance))}</dd></div>
         <div><dt>${t("deducted")}</dt><dd class="num">${emp.deducted === "" ? t("notGiven") : esc(fmtNum(emp.deducted))}</dd></div>
-        <div><dt>${t("renewal")}</dt><dd>${emp.renewalDate ? esc(fmtDate(emp.renewalDate)) : t("notGiven")}</dd></div>
-        <div><dt>${t("renewalIn")}</dt><dd>${typeof emp.renewalInDays === "number" ? `<span class="num">${esc(days(emp.renewalInDays))}</span>` : t("notGiven")}</dd></div>
+        ${isPermanent(emp) ? "" : `<div><dt>${t("renewal")}</dt><dd>${emp.renewalDate ? esc(fmtDate(emp.renewalDate)) : t("notGiven")}</dd></div>
+        <div><dt>${t("renewalIn")}</dt><dd>${typeof emp.renewalInDays === "number" ? `<span class="num">${esc(days(emp.renewalInDays))}</span>` : t("notGiven")}</dd></div>`}
         <div><dt>${t("contract")}</dt><dd>${emp.contractType ? esc(emp.contractType) : t("notGiven")}</dd></div>
         <div><dt>${t("mobile")}</dt><dd>${emp.mobile ? `<span dir="ltr" class="num">${esc(emp.mobile)}</span>` : t("noMobile")}</dd></div>
       </dl>
@@ -2019,7 +2028,7 @@ async function openStatement(emp) {
     </header>
     <table class="sh-kv">
       <tr><th>${esc(t("stmtPerson"))}</th><td>${esc(emp.name)}</td><th>${esc(t("stmtBadgeNo"))}</th><td class="n">${esc(fmtNum(emp.id))}</td></tr>
-      <tr><th>${esc(t("stmtContract"))}</th><td>${esc(emp.contractType || "—")}</td><th>${esc(t("stmtRenewal"))}</th><td class="n">${esc(emp.renewalDate ? fmtDate(emp.renewalDate) : "—")}</td></tr>
+      <tr><th>${esc(t("stmtContract"))}</th><td>${esc(emp.contractType || "—")}</td>${isPermanent(emp) ? "" : `<th>${esc(t("stmtRenewal"))}</th><td class="n">${esc(emp.renewalDate ? fmtDate(emp.renewalDate) : "—")}</td>`}</tr>
     </table>
     <h2>${esc(t("stmtTypesTitle"))}</h2>
     <table class="sh-table">
