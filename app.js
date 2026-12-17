@@ -73,6 +73,7 @@ const I18N = {
     bioNone: "مفيش بصمة مسجلة على الموبايل ده. ادخل برقمك السري الأول، وبعدها فعّلها.",
     errUnknownCred: "البصمة دي مش متسجلة للموظفين، جرب بصمة تانية.",
     bioCancelled: "بصمة الموبايل ما اتعرفتش. جرّب تاني، أو ادخل برقمك السري.",
+    refreshing: "بيتحدّث…",
     bioUnsupported: "الموبايل ده مايدعمش بصمة الموبايل. ادخل برقمك السري.",
     bioEnrollFailed: "ما قدرناش نفعّل البصمة. جرّب تاني بعدين.",
     errSession: "انتهت الجلسة. سجّل دخول تاني.",
@@ -332,6 +333,7 @@ const I18N = {
     bioNone: "There is no fingerprint saved on this phone. Sign in with your secret number first, then turn it on.",
     errUnknownCred: "That fingerprint is not registered to an employee. Try another one.",
     bioCancelled: "That fingerprint was not recognised. Try again, or sign in with your secret number.",
+    refreshing: "Refreshing…",
     bioUnsupported: "This phone cannot do fingerprint sign-in. Sign in with your secret number.",
     bioEnrollFailed: "We could not turn it on. Try again later.",
     errSession: "The session ended. Sign in again.",
@@ -647,6 +649,7 @@ const state = {
   // "كود غلط" من غير ما الشخص يكتب حاجة. الجلسة بتبدأ من شاشة الدخول دايماً.
   adminCode: "",
   adminToken: "",
+  lastCredId: "",
   me: null,
   token: "",
   openPerson: null,
@@ -1286,6 +1289,15 @@ async function doAdminBioLogin() {
       });
     } catch (e) { alertBox("adminLoginAlert", "error", t("admBioFailed")); return; }
     if (!cred) { alertBox("adminLoginAlert", "error", t("admBioFailed")); return; }
+    // نفس الفكرة في اللوحة: لوحة من الكاش فورًا، والسيرفر يحدّث بعدها
+    const cachedPanel = readAdminCache();
+    if (cachedPanel) {
+      state.adminEmployees = cachedPanel.employees;
+      if (cachedPanel.me) { state.me = cachedPanel.me; state.isPrimary = !!cachedPanel.me.primary; }
+      showView("viewAdmin");
+      renderAdmin();
+      refreshMark("viewAdmin", true);
+    }
     const res = cred.response;
     const done = await api({
       action: "admin_wa_finish",
@@ -1305,8 +1317,10 @@ async function doAdminBioLogin() {
       state.autoRenew = done.autoRenew || null;
       if (done.me) state.me = done.me;
       state.isPrimary = !!(done.me && done.me.primary);
+      saveAdminCache(state.adminEmployees, state.me);
       showView("viewAdmin");
       renderAdmin();
+      refreshMark("viewAdmin", true);
       await loadAdminSide();
       loadMonth(state.month);
       startFeed();
@@ -1317,6 +1331,12 @@ async function doAdminBioLogin() {
     else if (done.status === "no_biometric") alertBox("adminLoginAlert", "error", t("admBioNone"));
     else if (done.status === "expired") alertBox("adminLoginAlert", "error", t("errSlow"));
     else alertBox("adminLoginAlert", "error", t("admBioFailed"));
+    if (cachedPanel) {
+      refreshMark("viewAdmin", false);
+      dropAdminCache();
+      state.adminEmployees = [];
+      showView("viewAdminLogin");
+    }
   } catch (err) {
     alertBox("adminLoginAlert", "error", errorText(err));
   } finally {
@@ -1500,6 +1520,15 @@ async function doBioLogin() {
       return;
     }
     if (!cred) { alertBox("loginAlert", "error", t("bioCancelled")); return; }
+    const credId = cred.rawId ? bufToB64u(cred.rawId) : (typeof cred.id === "string" ? cred.id : "");
+    state.lastCredId = credId;
+    // العرض الأول من كاش الجهاز: لحظة ما الموبايل يوقّع، قبل ما السيرفر يرد
+    const cachedBadge = badgeForCred(credId);
+    const cachedEmp = readEmpCache(cachedBadge);
+    if (cachedEmp) {
+      enterEmployee(cachedEmp, null, null);
+      refreshMark("viewEmployee", true);
+    }
     const res = cred.response;
     const done = await api({
       action: "wa_finish",
@@ -1517,6 +1546,12 @@ async function doBioLogin() {
       state.renewNotice = done.renewNotice || null;
       enterEmployee(done.employee, null, done.changes);
       return;
+    }
+    // السيرفر رفض: الكاش ميفضلش على الشاشة، ونرجع للدخول بالسبب
+    if (cachedEmp) {
+      refreshMark("viewEmployee", false);
+      dropEmpCache(cachedBadge, credId);
+      showView("viewLogin");
     }
     if (done.status === "locked") alertBox("loginAlert", "error", t("errLocked"));
     else if (done.status === "no_biometric") alertBox("loginAlert", "error", t("bioNone"));
@@ -1606,8 +1641,7 @@ async function doBioEnroll() {
 }
 
 function enterEmployee(emp, message, changes) {
-  state.employee = emp;
-  state.changes = changes || null;
+  state.employee = emp;  state.changes = changes || null;
   state.noticeDismissed = false;
   showView("viewEmployee");
   renderEmployee();
@@ -1620,6 +1654,85 @@ function enterEmployee(emp, message, changes) {
   $("identifier").value = ""; $("password").value = ""; if ($("loginMobile")) $("loginMobile").value = "";
   if ($("confirmPass")) $("confirmPass").value = "";
   if (state.firstEntry) exitFirstEntry();
+  saveEmpCache(emp, state.lastCredId || "");
+  refreshMark("viewEmployee", false);
+}
+
+/* --------------------------------------------------- كاش الجهاز للعرض الأول */
+// الغرض: الشاشة تظهر في اللحظة اللي الموبايل يوقّع فيها، والسيرفر يحدّث بعدها.
+// الكاش للجهاز ده وبصاحب الاعتماد نفسه، وبيتمسح مع أي رفض أو خروج.
+const EMP_CACHE_MAX_MS = 12 * 3600 * 1000;
+
+function cacheGet(key) {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+}
+function cacheSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+function cacheDel(key) { try { localStorage.removeItem(key); } catch (e) {} }
+
+function saveEmpCache(emp, credId) {
+  if (!emp || !emp.id) return;
+  const rec = { emp: emp, at: Date.now() };
+  cacheSet("ml:emp:" + emp.id, rec);
+  if (credId) cacheSet("ml:cred:" + credId, { badge: emp.id, at: rec.at });
+}
+function readEmpCache(badge) {
+  if (!badge) return null;
+  const rec = cacheGet("ml:emp:" + badge);
+  if (!rec || !rec.emp || !rec.at) return null;
+  if (Date.now() - rec.at > EMP_CACHE_MAX_MS) { cacheDel("ml:emp:" + badge); return null; }
+  return rec.emp;
+}
+function badgeForCred(credId) {
+  const rec = credId ? cacheGet("ml:cred:" + credId) : null;
+  if (!rec || !rec.badge) return null;
+  if (Date.now() - rec.at > EMP_CACHE_MAX_MS) { cacheDel("ml:cred:" + credId); return null; }
+  return rec.badge;
+}
+function dropEmpCache(badge, credId) {
+  if (badge) cacheDel("ml:emp:" + badge);
+  if (credId) cacheDel("ml:cred:" + credId);
+}
+function saveAdminCache(employees, me) {
+  if (!employees || !employees.length) return;
+  cacheSet("ml:admin", { employees: employees, me: me || null, at: Date.now() });
+}
+function readAdminCache() {
+  const rec = cacheGet("ml:admin");
+  if (!rec || !rec.employees || !rec.at) return null;
+  if (Date.now() - rec.at > EMP_CACHE_MAX_MS) { cacheDel("ml:admin"); return null; }
+  return rec;
+}
+function dropAdminCache() { cacheDel("ml:admin"); }
+
+// شارة «بيتحدّث…» ما تختفيش غير لما السيرفر يرد فعلًا
+function refreshMark(hostId, on) {
+  const host = $(hostId);
+  if (!host) return;
+  let el = host.querySelector(".refresh-mark");
+  if (on) {
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "refresh-mark";
+      el.setAttribute("style", "display:inline-block;margin:8px auto 0;padding:3px 12px;border-radius:999px;font-size:12px;background:rgba(128,128,128,.18);opacity:.9;text-align:center");
+      el.textContent = t("refreshing");
+      host.insertBefore(el, host.firstChild);
+    }
+  } else if (el) {
+    el.remove();
+  }
+}
+
+function applyAdminBoot(data) {
+  if (!data || data.status !== "ok") return;
+  if (data.employees) state.adminEmployees = data.employees;
+  if (data.admins) state.admins = data.admins;
+  if (data.me) { state.me = data.me; state.isPrimary = !!data.me.primary; }
+  if (data.activity) { state.activity = data.activity; state.activitySig = JSON.stringify(data.activity); }
+  if (data.log) state.log = data.log;
+  if (data.autoRenew) state.autoRenew = data.autoRenew;
+  saveAdminCache(state.adminEmployees, state.me);
+  showAdminBioCard();
+  renderDiag();
 }
 
 /* --------------------------------------------------------------- الإدارة */
@@ -1633,15 +1746,14 @@ async function doAdminLogin(e) {
   setBusy(btn, true);
   $("adminList").innerHTML = skeleton(3);
   try {
-    const data = await api({ action: "admin_list", adminCode });
+    const data = await api({ action: "admin_boot", adminCode });
     if (data.status === "wrong_admin") { alertBox("adminLoginAlert", "error", t("errAdminPass")); return; }
     state.adminCode = adminCode;
     saveAdminCode(adminCode);
-    state.adminEmployees = data.employees || [];
+    applyAdminBoot(data);
     showView("viewAdmin");
     $("adminPass").value = "";
     renderAdmin();
-    await loadAdminSide();
     loadMonth(state.month);
     startFeed();
     syncPush();
@@ -2215,24 +2327,14 @@ function renderAdmins() {
 }
 
 async function loadAdminSide() {
+  // طلب واحد بدل أربعة: admin_boot بيرجع الموظفين والأدمنة والنشاط والسجل مع بعض
   try {
-    const [a, act, log] = await Promise.all([
-      api({ action: "admin_admins", adminCode: state.adminCode }),
-      api({ action: "admin_activity", adminCode: state.adminCode }),
-      api({ action: "admin_log", adminCode: state.adminCode })
-    ]);
-    if (a && a.status === "ok") {
-      state.admins = a.admins || [];
-      state.isPrimary = !!(a.me && a.me.primary);
-      state.me = a.me || null;
-      showAdminBioCard();
-      renderDiag();
-    }
-    if (act && act.status === "ok") { state.activity = act; state.activitySig = JSON.stringify(act); }
-    if (log && log.status === "ok") state.log = log.entries || [];
+    const data = await api({ action: "admin_boot" });
+    if (data && data.status === "ok") applyAdminBoot(data);
   } catch (err) {}
   renderAdmin();
   renderDiag();
+  refreshMark("viewAdmin", false);
 }
 
 function adminResultText(data, okText) {
@@ -2502,6 +2604,7 @@ function bind() {
     state.employee = null; state.adminEmployees = []; state.openPerson = null; state.adminCode = ""; state.push = { status: "checking", subId: "", busy: false, error: "" };
     state.changes = null; state.noticeDismissed = false; alertBox("changeNotice", null); $("changeNotice").innerHTML = "";
     saveAdminCode(""); state.adminToken = ""; state.me = null; stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
+    try { Object.keys(localStorage).filter((k) => k.indexOf("ml:") === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
     $("lockupTitle").textContent = t("appName"); $("lockupMeta").innerHTML = "";
     alertBox("employeeAlert", null); alertBox("adminAlert", null);
     showView("viewLogin");

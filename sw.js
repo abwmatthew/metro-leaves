@@ -1,6 +1,6 @@
 importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');
-const CACHE = 'metro-leaves-v27';
-const ASSETS = ['./', './index.html', './styles.css?v=29', './app.js?v=66', './manifest.json?v=66', './icon-192.png?v=66', './icon-512.png?v=66', './logo_metro_leaves.jpg?v=66'];
+const CACHE = 'metro-leaves-v28';
+const ASSETS = ['./', './index.html', './styles.css?v=29', './app.js?v=67', './manifest.json?v=67', './icon-192.png?v=67', './icon-512.png?v=67', './logo_metro_leaves.jpg?v=67'];
 
 // مافيش أي رد يتخزن إلا لو هو رد سليم لنفس الملف:
 // نجاح، نفس الأصل، مش تحويل، ونوع المحتوى مطابق. من غير الفحص ده، صفحة
