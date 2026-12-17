@@ -61,18 +61,66 @@ function overRate() {
   return false;
 }
 
+// ----------------------------- الجلسات
+// الكاش (CacheService) ممكن يفرغ قبل وقته، والجلسة اللي تموت قبل ميعادها بتطرد
+// الموظف وهو في نص الشغل. فالنسخة الأصلية بتتكتب في خصائص المشروع، والكاش
+// بيبقى الطريق السريع بس: نقرا من الكاش، ولو فاضي نقرا من الخصائص.
+var SESS_HOURS = 6;
+var SESS_PREFIX = 'sess:';
+var ADM_SESS_PREFIX = 'asess:';
+
+function sessAlive(at) {
+  var t = Number(at || 0);
+  return !!t && (Date.now() - t) < SESS_HOURS * 3600000;
+}
+
+// مرة واحدة عند كل دخول: نشيل سجلات الجلسات اللي عدّت مدتها
+function sweepSessions() {
+  try {
+    var all = props().getProperties() || {};
+    for (var k in all) {
+      if (k.indexOf(SESS_PREFIX) !== 0 && k.indexOf(ADM_SESS_PREFIX) !== 0) continue;
+      var at = 0;
+      try { at = Number(JSON.parse(all[k]).at || 0); } catch (err) { at = 0; }
+      if (!sessAlive(at)) { try { props().deleteProperty(k); } catch (err) {} }
+    }
+  } catch (err) {}
+}
+
 function issueToken(id, emp) {
   var token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
-  try { CacheService.getScriptCache().put('t:' + token, JSON.stringify({ id: id, emp: emp }), 21600); } catch (err) {}
+  var rec = JSON.stringify({ id: digitsOnly(id), name: (emp && emp.name) ? emp.name : '', at: Date.now() });
+  try { CacheService.getScriptCache().put('t:' + token, rec, SESS_HOURS * 3600); } catch (err) {}
+  try { props().setProperty(SESS_PREFIX + token, rec); } catch (err) {}
+  sweepSessions();
   return token;
 }
 
 function resumeByToken(token) {
   if (!token) return null;
-  try {
-    var raw = CacheService.getScriptCache().get('t:' + String(token));
-    return raw ? JSON.parse(raw) : null;
-  } catch (err) { return null; }
+  var key = 't:' + String(token);
+  var raw = '';
+  try { raw = CacheService.getScriptCache().get(key) || ''; } catch (err) { raw = ''; }
+  if (!raw) {
+    // الكاش فاضي: نقرا النسخة الدائمة ونرجّع ندفّي الكاش
+    try { raw = props().getProperty(SESS_PREFIX + String(token)) || ''; } catch (err) { raw = ''; }
+    if (raw) { try { CacheService.getScriptCache().put(key, raw, SESS_HOURS * 3600); } catch (err) {} }
+  }
+  if (!raw) return null;
+  var rec = null;
+  try { rec = JSON.parse(raw); } catch (err) { rec = null; }
+  if (!rec || !rec.id) return null;
+  if (!rec.at) {
+    // سجل من النسخة القديمة (كاش بس): نعتبره لسه صالح ونحوّله للشكل الجديد
+    rec = { id: rec.id, name: (rec.emp && rec.emp.name) ? rec.emp.name : '', at: Date.now() };
+    try { props().setProperty(SESS_PREFIX + String(token), JSON.stringify(rec)); } catch (err) {}
+  }
+  if (!sessAlive(rec.at)) {
+    try { props().deleteProperty(SESS_PREFIX + String(token)); } catch (err) {}
+    try { CacheService.getScriptCache().remove(key); } catch (err) {}
+    return null;
+  }
+  return { id: rec.id, emp: { id: rec.id, name: rec.name || '' } };
 }
 
 // رفض من غير أثر: نسجّل الطلب نفسه (اسم العملية ووجود الكود أو التوكن) مش قيمته
@@ -113,7 +161,14 @@ function doPost(e) {
     if (action === 'resume') {
       var hit = resumeByToken(req.token);
       if (!hit) return jsonResponse({ status: 'expired' });
-      return jsonResponse({ status: 'ok', employee: hit.emp, changes: null, resumed: true });
+      // الجلسة بقت بتحمل المعرف والاسم بس، فالسجل الكامل يتقرا من الشيت
+      var empR = null;
+      try {
+        var bookR = readSheet();
+        var rowR = findRow(bookR, hit.id);
+        if (rowR) empR = buildEmployee(rowR.values, rowR.cols, bookR.header);
+      } catch (err) { empR = null; }
+      return jsonResponse({ status: 'ok', employee: empR || hit.emp, changes: null, resumed: true });
     }
     if (action.indexOf('admin_') === 0) {
       var who = adminAuth(req.adminCode, req.adminToken);
@@ -1957,18 +2012,32 @@ function adminsByCredId(credId) {
 
 function issueAdminToken(admin) {
   var token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
-  try {
-    CacheService.getScriptCache().put(ADM_TOKEN_PREFIX + token, JSON.stringify({ name: admin.name, primary: admin.primary }), ADM_TOKEN_HOURS * 3600);
-  } catch (e) {}
+  var rec = JSON.stringify({ name: admin.name, primary: !!admin.primary, at: Date.now() });
+  try { CacheService.getScriptCache().put(ADM_TOKEN_PREFIX + token, rec, ADM_TOKEN_HOURS * 3600); } catch (e) {}
+  try { props().setProperty(ADM_SESS_PREFIX + token, rec); } catch (e) {}
+  sweepSessions();
   return token;
 }
 
 function resumeAdminToken(token) {
   if (!token) return null;
+  var key = ADM_TOKEN_PREFIX + String(token);
   try {
-    var raw = CacheService.getScriptCache().get(ADM_TOKEN_PREFIX + String(token));
+    var raw = '';
+    try { raw = CacheService.getScriptCache().get(key) || ''; } catch (e) { raw = ''; }
+    if (!raw) {
+      raw = props().getProperty(ADM_SESS_PREFIX + String(token)) || '';
+      if (raw) { try { CacheService.getScriptCache().put(key, raw, ADM_TOKEN_HOURS * 3600); } catch (e) {} }
+    }
     if (!raw) return null;
     var hit = JSON.parse(raw);
+    if (!hit || !hit.name) return null;
+    if (!hit.at) { hit.at = Date.now(); try { props().setProperty(ADM_SESS_PREFIX + String(token), JSON.stringify(hit)); } catch (e) {} }
+    if (!sessAlive(hit.at)) {
+      try { props().deleteProperty(ADM_SESS_PREFIX + String(token)); } catch (e) {}
+      try { CacheService.getScriptCache().remove(key); } catch (e) {}
+      return null;
+    }
     // لو اتقفل أو اتشال بعد كده، التوكن ما ينفعش
     var all = adminsRows();
     for (var i = 0; i < all.length; i++) {
