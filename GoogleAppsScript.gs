@@ -1571,7 +1571,7 @@ function adminAdjust(req, who) {
 
 // كل اللي اللوحة محتاجاه في طلب واحد: الموظفين والأدمنة ونشاط اليوم وآخر السجل.
 // قبل كده كان أربع طلبات، وكل طلب بيدفع تمن الطلب كامل (١.٤ ثانية قبل أي شغل).
-function adminBoot(who) {
+function bootPayload(who) {
   var book = readSheet();
   var snap = {};
   try { snap = props().getProperties() || {}; } catch (e) { snap = {}; }
@@ -1603,7 +1603,7 @@ function adminBoot(who) {
       biometric: !!snap[ADM_WA_PREFIX + nm.trim()]
     });
   }
-  return jsonResponse({
+  return {
     status: 'ok',
     employees: employees,
     admins: admins,
@@ -1612,7 +1612,11 @@ function adminBoot(who) {
     log: logTail(),
     autoRenew: autoRenewInfo(),
     month: monthPayload(monthKey(new Date()), employees)
-  });
+  };
+}
+
+function adminBoot(who) {
+  return jsonResponse(bootPayload(who));
 }
 
 // نشاط اليوم من آخر ٤٠٠ صف بس، مش من الشيت كله (فيه ~١٧٠ صف منسق وفاضي)
@@ -2207,14 +2211,9 @@ function adminWaFinish(req) {
   admWaSave(hit.admin.name, hit.cred);
   clearAdminFailures();
   var token = issueAdminToken(hit.admin);
-  var list = JSON.parse(adminList().getContent());
-  return jsonResponse({
-    status: 'ok',
-    adminToken: token,
-    me: { name: hit.admin.name, primary: hit.admin.primary },
-    employees: list.employees,
-    autoRenew: list.autoRenew
-  });
+  var payload = bootPayload(hit.admin);
+  payload.adminToken = token;
+  return jsonResponse(payload);
 }
 
 function adminWaRegisterBegin(req, who) {

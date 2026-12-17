@@ -320,3 +320,36 @@ answers, and the panel renders with the diagnostic line reading «الملف 68 
 5. A real push landing on his phone is still never proven.
 6. The successor's five admin sign-ins for these measurements added five «دخول مسؤول» rows to السجل
    (16:37-16:45); they go with the rest when he asks for a cleanup.
+
+## Passkey login: the paint was in the right place, the requests were not (2026-12-17 17:55)
+
+The owner said the biometric login still felt slow and asked whether the cached paint really happens
+before the server answers. Read from the code: it does. Employee path is `wa_begin` → passkey prompt →
+`badgeForCred`/`readEmpCache` → `enterEmployee` + pill → **then** `wa_finish`. Admin path is
+`admin_wa_begin` → prompt → `readAdminCache` → `showView("viewAdmin")` + pill → **then**
+`admin_wa_finish`. The paint is not waiting on the finish.
+
+What was actually wrong, and what changed in backend v29 / site v69:
+
+1. **The passkey path made four requests.** `admin_wa_finish` returned only employees and autoRenew, so
+   the client fired `admin_boot` again through `loadAdminSide()` and then `admin_month` through
+   `loadMonth()`, and the «بيتحدّث…» pill stayed up until that second `admin_boot` answered. Now
+   `adminWaFinish` returns the whole panel payload (`bootPayload(hit.admin)`, the same object
+   `admin_boot` returns, plus `adminToken`), and the client applies it directly: no second boot, no
+   month call, and the pill clears the moment the finish resolves. `adminBoot` is now a thin wrapper
+   over `bootPayload(who)`, so the two can never drift.
+2. **The employee cached paint could never fire after a code login.** `saveEmpCache` only wrote
+   `ml:cred:<credId>` when `state.lastCredId` was set, and that is set only in the passkey path. So a
+   code login cached the record but not the cred→badge map, and the passkey press had nothing to look
+   up. `saveEmpCache` now also writes `ml:lastEmp` (this phone's last employee) and the passkey path
+   falls back to it: `badgeForCred(credId) || lastEmpBadge()`. If the finish returns a different
+   badge the server wins and `enterEmployee` repaints.
+3. **Cache life 12 hours → 7 days.** A first paint that never happens because he slept is the wrong
+   trade; the server replaces it within seconds anyway. Still wiped on logout, still replaced by the
+   server on every successful login.
+4. Cache read/write/delete failures now go to the browser console (`[ml cache] ...`) instead of
+   vanishing. A corrupt entry still just means no paint; it is no longer invisible to us.
+
+What is still on the critical path and cannot be removed client-side: the challenge. The passkey
+prompt cannot start without `wa_begin`, so that request (3.8-6.9 s measured) sits in front of every
+paint. The prefetch hides it only when he pauses on the login screen before tapping.

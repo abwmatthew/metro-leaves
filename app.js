@@ -1317,12 +1317,14 @@ async function doAdminBioLogin() {
       state.autoRenew = done.autoRenew || null;
       if (done.me) state.me = done.me;
       state.isPrimary = !!(done.me && done.me.primary);
-      saveAdminCache(state.adminEmployees, state.me);
+      // الرد نفسه فيه الموظفين والأدمنة والنشاط والسجل والشهر: مفيش طلب تاني بعد البصمة
+      applyAdminBoot(done);
       showView("viewAdmin");
       renderAdmin();
-      refreshMark("viewAdmin", true);
-      await loadAdminSide();
-      loadMonth(state.month);
+      // الشارة تتشال لحظة ما الرد يوصل، مش بعد طلب تاني
+      refreshMark("viewAdmin", false);
+      // لو السيرفر القديم ما رجّعش الشهر، نجيبه لوحده (مع السيرفر الحالي مابيتنفذش)
+      if (!(state.monthData && state.monthData.month === state.month)) loadMonth(state.month);
       startFeed();
       syncPush();
       return;
@@ -1523,7 +1525,7 @@ async function doBioLogin() {
     const credId = cred.rawId ? bufToB64u(cred.rawId) : (typeof cred.id === "string" ? cred.id : "");
     state.lastCredId = credId;
     // العرض الأول من كاش الجهاز: لحظة ما الموبايل يوقّع، قبل ما السيرفر يرد
-    const cachedBadge = badgeForCred(credId);
+    const cachedBadge = badgeForCred(credId) || lastEmpBadge();
     const cachedEmp = readEmpCache(cachedBadge);
     if (cachedEmp) {
       enterEmployee(cachedEmp, null, null);
@@ -1661,19 +1663,31 @@ function enterEmployee(emp, message, changes) {
 /* --------------------------------------------------- كاش الجهاز للعرض الأول */
 // الغرض: الشاشة تظهر في اللحظة اللي الموبايل يوقّع فيها، والسيرفر يحدّث بعدها.
 // الكاش للجهاز ده وبصاحب الاعتماد نفسه، وبيتمسح مع أي رفض أو خروج.
-const EMP_CACHE_MAX_MS = 12 * 3600 * 1000;
+const EMP_CACHE_MAX_MS = 7 * 24 * 3600 * 1000;
 
 function cacheGet(key) {
-  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+  catch (e) { console.warn("[ml cache] read failed", key, e); return null; }
 }
-function cacheSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
-function cacheDel(key) { try { localStorage.removeItem(key); } catch (e) {} }
+function cacheSet(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch (e) { console.warn("[ml cache] write failed", key, e); }
+}
+function cacheDel(key) { try { localStorage.removeItem(key); } catch (e) { console.warn("[ml cache] delete failed", key, e); } }
 
 function saveEmpCache(emp, credId) {
   if (!emp || !emp.id) return;
   const rec = { emp: emp, at: Date.now() };
   cacheSet("ml:emp:" + emp.id, rec);
+  // آخر موظف دخل على الجهاز ده: بيخلّي العرض الأول يشتغل حتى لو الدخول اللي قبله كان بالكود
+  cacheSet("ml:lastEmp", { badge: emp.id, at: rec.at });
   if (credId) cacheSet("ml:cred:" + credId, { badge: emp.id, at: rec.at });
+}
+function lastEmpBadge() {
+  const rec = cacheGet("ml:lastEmp");
+  if (!rec || !rec.badge) return null;
+  if (Date.now() - rec.at > EMP_CACHE_MAX_MS) { cacheDel("ml:lastEmp"); return null; }
+  return rec.badge;
 }
 function readEmpCache(badge) {
   if (!badge) return null;
