@@ -75,11 +75,25 @@ function resumeByToken(token) {
   } catch (err) { return null; }
 }
 
+// رفض من غير أثر: نسجّل الطلب نفسه (اسم العملية ووجود الكود أو التوكن) مش قيمته
+function logAdminRefusal(action, req) {
+  try {
+    var p = PropertiesService.getScriptProperties();
+    var last = Number(p.getProperty('aref_log') || 0);
+    if (Date.now() - last < 30000) return;
+    p.setProperty('aref_log', String(Date.now()));
+    var code = String(req && req.adminCode == null ? '' : req.adminCode).trim();
+    var tok = req && req.adminToken ? 'موجود' : 'مفقود';
+    logAction({ name: 'النظام' }, 'طلب مسؤول مرفوض', String(action || ''), 'كود=' + (code ? 'موجود' : 'مفقود') + ' · توكن=' + tok + (code ? ' · ' + codeShape(code) : ''));
+  } catch (e) {}
+}
 function doPost(e) {
   try {
-    if (overRate()) return jsonResponse({ status: 'busy' });
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = String(req.action || 'login');
+    // العدّاد العام مش بيحاسب أوامر المسؤول: ضغطة زر منه ما ينفعش تترد بـ busy
+    // بسبب حركة تانية على نفس السكربت. أوامر المسؤول محمية بالكود والقفل.
+    if (action.indexOf('admin_') !== 0 && overRate()) return jsonResponse({ status: 'busy' });
     maybeAutoRenew();
     if (action === 'emp_push_sub') {
       var who2 = resumeByToken(req.token);
@@ -103,8 +117,14 @@ function doPost(e) {
     }
     if (action.indexOf('admin_') === 0) {
       var who = adminAuth(req.adminCode, req.adminToken);
-      if (!who) return jsonResponse({ status: 'wrong_admin' });
-      if (action === 'admin_list') return adminList();
+      if (!who) {
+        logAdminRefusal(action, req);
+        return jsonResponse({ status: 'wrong_admin' });
+      }
+      if (action === 'admin_list') {
+        try { logAction(who, 'دخول مسؤول', who.name, ''); } catch (err) {}
+        return adminList();
+      }
       if (action === 'admin_set_password') return adminSetPassword(req, who);
       if (action === 'admin_set_mobile') return adminSetMobile(req, who);
       if (action === 'admin_clear_biometric') return adminClearBiometric(req, who);
@@ -173,16 +193,30 @@ function hashCode(code, salt) {
 }
 
 // الخلية تحمل "الملح:البصمة" فقط، ولا يُحفظ الكود نفسه في أي مكان
+// الكود بيتخزن بحروف صغيرة: الموبايل بيحوّل أول حرف كابيتال، والكود اللي بيتقرا
+// من شاشة ويتكتب على تليفون مش المفروض يقع عشان حرف كبير. القفل هو الحماية الحقيقية.
+function normalizeCode(code) {
+  var s = String(code == null ? '' : code).trim().toLowerCase();
+  // أرقام عربية (٠-٩) وفارسية (۰-۹) بتتحوّل لأرقام إنجليزي: كيبورد الموبايل العربي
+  // بيكتب ٠١٢٣، والكود المخزّن 0123، فالمقارنة كانت بتفشل من غير سبب
+  s = s.replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); });
+  s = s.replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+  return s;
+}
 function storeCode(code) {
   var salt = makeSalt();
-  return salt + ':' + hashCode(code, salt);
+  return salt + ':' + hashCode(normalizeCode(code), salt);
 }
 
 function codeMatches(stored, code) {
   var parts = String(stored || '').split(':');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
-  if (String(code == null ? '' : code).trim() === '') return false;
-  return hashCode(String(code).trim(), parts[0]) === parts[1];
+  var raw = String(code == null ? '' : code).trim();
+  if (raw === '') return false;
+  if (hashCode(raw, parts[0]) === parts[1]) return true;
+  var norm = normalizeCode(raw);
+  if (norm !== raw && hashCode(norm, parts[0]) === parts[1]) return true;
+  return false;
 }
 
 // الوقت كما هو في ساعة المشروع نفسها، بلا تحويل مناطق قد يزيح الساعة ساعتين
@@ -1148,7 +1182,17 @@ function clearAdminFailures() {
   } catch (e) {}
 }
 
-function registerAdminFailure() {
+// شكل الكود اللي وصل، مش الكود نفسه
+function codeShape(v) {
+  var s = String(v == null ? '' : v);
+  var first = s.charAt(0);
+  var upper = first >= 'A' && first <= 'Z';
+  var nonAscii = /[^\x00-\x7F]/.test(s);
+  var space = /\s/.test(s);
+  var hidden = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00A0]/.test(s);
+  return 'len=' + s.length + ' upper=' + (upper ? 'yes' : 'no') + ' nonascii=' + (nonAscii ? 'yes' : 'no') + ' space=' + (space ? 'yes' : 'no') + ' hidden=' + (hidden ? 'yes' : 'no');
+}
+function registerAdminFailure(submitted) {
   var n = 0;
   try {
     var p = PropertiesService.getScriptProperties();
@@ -1169,7 +1213,7 @@ function registerAdminFailure() {
     var last = Number(p.getProperty('afail_log') || 0);
     if (Date.now() - last > 5 * 60 * 1000) {
       p.setProperty('afail_log', String(Date.now()));
-      logAction({ name: 'النظام' }, n >= ADMIN_FAIL_LIMIT ? 'قفل دخول المسؤول' : 'كود مسؤول غلط', '', 'المحاولة ' + n);
+      logAction({ name: 'النظام' }, n >= ADMIN_FAIL_LIMIT ? 'قفل دخول المسؤول' : 'كود مسؤول غلط', '', 'المحاولة ' + n + (submitted == null ? '' : ' · ' + codeShape(submitted)));
     }
   } catch (e) {}
   return n;
@@ -1192,7 +1236,7 @@ function adminAuth(code, token) {
       return { name: cellText(row[0]), primary: isActive(row[3]), rowIndex: r };
     }
   }
-  registerAdminFailure();
+  registerAdminFailure(code);
   return null;
 }
 
@@ -1513,6 +1557,27 @@ function waClear(id) {
 
 function waHas(id) { return !!waGet(id); }
 
+// كل اعتمادات الموظفين في قراءة واحدة: قايمة للموبايل، وخريطة من معرّف الاعتماد لصاحبه.
+// زي ما المسؤول بيعمل: الاعتماد نفسه هو اللي يقول مين صاحبه، مش الرقم اللي بيتكتب.
+function waAll() {
+  var list = [];
+  var byCred = {};
+  try {
+    var all = props().getProperties();
+    for (var k in all) {
+      if (k.indexOf(WA_PREFIX) !== 0) continue;
+      var id = k.slice(WA_PREFIX.length);
+      if (!/^[0-9]+$/.test(id)) continue;
+      var cred = null;
+      try { cred = JSON.parse(all[k]); } catch (e) { cred = null; }
+      if (!cred || !cred.credId || !cred.pubKey) continue;
+      list.push({ id: id, cred: cred });
+      byCred[cred.credId] = id;
+    }
+  } catch (e) {}
+  return { list: list, byCred: byCred };
+}
+
 function bytesToHex(bytes) {
   var out = '';
   for (var i = 0; i < bytes.length; i++) {
@@ -1601,6 +1666,21 @@ function waTakeChallenge(challenge) {
 
 // الخطوة الأولى في الدخول بالبصمة: تحدي لصاحب البصمة ده بس
 function waBegin(req) {
+  // من غير رقم بصمة: نفس فكرة دخول المسؤول — قايمة بكل الاعتمادات المسجّلة،
+  // والموبايل يعرض اللي معاه، وصاحبه بيتعرف عليه من الاعتماد نفسه في waFinish.
+  if (!String(req.id == null ? '' : req.id).trim()) {
+    var everyone = waAll();
+    if (!everyone.list.length) return jsonResponse({ status: 'no_biometric' });
+    var allowAll = [];
+    for (var a = 0; a < everyone.list.length; a++) allowAll.push(everyone.list[a].cred.credId);
+    return jsonResponse({
+      status: 'ok',
+      challenge: waStoreChallenge('', 'get'),
+      rpId: WA_RP_ID,
+      allow: allowAll,
+      timeout: 60000
+    });
+  }
   var book = readSheet();
   var row = findRow(book, req.id);
   if (!row) return jsonResponse({ status: 'wrong_password' });
@@ -1618,6 +1698,34 @@ function waBegin(req) {
 }
 
 // التحقق من التوقيع: هو ده المكان اللي بيقلب "بصمة" لكلام موثوق
+// WebAuthn بيرجّع التوقيع DER (٧٠-٧٢ بايت)، والمكتبة عايزة ٦٤ بايت r||s
+function derToCompact(sig) {
+  if (!sig || !sig.length) return null;
+  var b = [];
+  for (var z = 0; z < sig.length; z++) b.push((sig[z] + 256) % 256);
+  if (b.length === 64) return b;
+  if (b.length < 8 || b[0] !== 0x30) return null;
+  if (b[1] & 0x80) return null;
+  if (2 + b[1] !== b.length) return null;
+  var i = 2;
+  if (b[i] !== 0x02) return null;
+  var lr = b[i + 1];
+  var r = b.slice(i + 2, i + 2 + lr);
+  i = i + 2 + lr;
+  if (b[i] !== 0x02) return null;
+  var ls = b[i + 1];
+  var s = b.slice(i + 2, i + 2 + ls);
+  if (i + 2 + ls !== b.length) return null;
+  while (r.length > 32 && r[0] === 0) r = r.slice(1);
+  while (s.length > 32 && s[0] === 0) s = s.slice(1);
+  if (r.length > 32 || s.length > 32) return null;
+  var out = [];
+  for (var a = 0; a < 32 - r.length; a++) out.push(0);
+  for (var c = 0; c < r.length; c++) out.push(r[c]);
+  for (var d = 0; d < 32 - s.length; d++) out.push(0);
+  for (var e = 0; e < s.length; e++) out.push(s[e]);
+  return out;
+}
 function waVerifyAssertion(cred, assertion) {
   var clientData = String(assertion.clientDataJSON || '');
   var authData = b64uToBytes(assertion.authenticatorData);
@@ -1634,9 +1742,11 @@ function waVerifyAssertion(cred, assertion) {
   // الهاش على بايتات clientDataJSON نفسها، مش على نص الـ base64
   var cdHashHex = WAP256.sha256Hex(bytesToHex(b64uToBytes(clientData)));
   var msgHash = WAP256.sha256Hex(bytesToHex(authData) + cdHashHex);
+  var compact = derToCompact(sig);
+  if (!compact) return { ok: false, why: 'bad_sig_der' };
   var okSig = false;
   try {
-    okSig = WAP256.verifyHex(bytesToHex(sig), msgHash, cred.pubKey);
+    okSig = WAP256.verifyHex(bytesToHex(compact), msgHash, cred.pubKey);
   } catch (e) { okSig = false; }
   if (!okSig) return { ok: false, why: 'signature' };
   var counter = ((authData[33] << 24) >>> 0) + (authData[34] << 16) + (authData[35] << 8) + authData[36];
@@ -1646,8 +1756,25 @@ function waVerifyAssertion(cred, assertion) {
 function waFinish(req) {
   var pending = waTakeChallenge(req.challenge);
   if (!pending) return jsonResponse({ status: 'expired' });
+  var pendingId = digitsOnly(pending.id);
+  if (!pendingId) {
+    // التحدي اتصدر من غير رقم: صاحب الاعتماد بيتعرف من معرّف الاعتماد اللي رجع من الموبايل
+    var sentCred = String((req.assertion && req.assertion.id) || '');
+    var owner = sentCred ? waAll().byCred[sentCred] : '';
+    if (!owner) {
+      // البصمة اللي رجعت مش معروفة: بنسجل أول ٨ حروف، وهل هي بصمة مسؤول — عشان نعرف من غير تخمين
+      try {
+        var admHit = null;
+        try { admHit = adminsByCredId(sentCred); } catch (e2) { admHit = null; }
+        var admName = admHit && admHit.admin ? admHit.admin.name : '';
+        logAction({ name: 'النظام' }, 'فشل دخول ببصمة الموبايل', '', 'السبب: cred_not_found · cred=' + (String(sentCred).slice(0, 8) || 'فاضي') + ' · ' + (admName ? ('بصمة مسؤول: ' + admName) : 'مش معروفة'));
+      } catch (e) {}
+      return jsonResponse({ status: 'unknown_credential' });
+    }
+    pendingId = owner;
+  }
   var book = readSheet();
-  var row = findRow(book, pending.id);
+  var row = findRow(book, pendingId);
   if (!row) return jsonResponse({ status: 'wrong_password' });
   var id = digitsOnly(row.values[row.cols.id]);
   if (isBlocked(row.values[row.cols.blocked])) return jsonResponse({ status: 'blocked' });
@@ -1657,6 +1784,8 @@ function waFinish(req) {
   if (!check.ok) {
     var fail = registerFailure(id);
     try { recordFailure(buildEmployee(row.values, row.cols, book.header) || { name: '' }, id, fail.attempts); } catch (err) {}
+    // السبب بيتسجل: من غيره كنا بنخمّن ليه البصمة ما اتعرفتش
+    try { logAction({ name: 'النظام' }, 'فشل دخول ببصمة الموبايل', cellText(row.values[row.cols.name]) + ' (' + id + ')', 'السبب: ' + check.why); } catch (e) {}
     return jsonResponse({ status: fail.locked ? 'locked' : 'biometric_failed', why: check.why });
   }
   clearLock(id);
@@ -1685,6 +1814,7 @@ function waRegisterBegin(req) {
   var who = resumeByToken(req.token);
   if (!who) return jsonResponse({ status: 'expired' });
   var id = digitsOnly(who.emp.id);
+  try { logAction({ name: who.emp.name }, 'بدء تفعيل بصمة الموبايل', who.emp.name + ' (' + id + ')', 'challenge صدر'); } catch (e) {}
   return jsonResponse({
     status: 'ok',
     challenge: waStoreChallenge(id, 'create'),
@@ -1718,10 +1848,12 @@ function parseAttestation(credential) {
   if (!cose || !cose.v) return { ok: false, why: 'bad_key' };
   var key = cose.v;
   var kty = key['1'] ? key['1'].v : null;
-  var crv = key['3'] ? key['3'].v : null;
+  // في COSE: 3 = الخوارزمية، -1 = المنحنى. كان بيقرا المنحنى من 3 فكان بيفشل دايمًا
+  var alg = key['3'] ? key['3'].v : null;
+  var crv = key['-1'] ? key['-1'].v : null;
   var x = key['-2'] ? key['-2'].v : null;
   var y = key['-3'] ? key['-3'].v : null;
-  if (kty !== 2 || crv !== 1 || !x || !y || x.length !== 32 || y.length !== 32) return { ok: false, why: 'bad_key' };
+  if (kty !== 2 || crv !== 1 || (alg !== null && alg !== -7) || !x || !y || x.length !== 32 || y.length !== 32) return { ok: false, why: 'bad_key' };
   var pub = [4].concat(x).concat(y);
   return { ok: true, credId: bytesToB64u(credId), pubKey: bytesToHex(pub) };
 }
@@ -1730,9 +1862,15 @@ function waRegisterFinish(req) {
   var who = resumeByToken(req.token);
   if (!who) return jsonResponse({ status: 'expired' });
   var pending = waTakeChallenge(req.challenge);
-  if (!pending || pending.kind !== 'create' || pending.id !== digitsOnly(who.emp.id)) return jsonResponse({ status: 'expired' });
+  if (!pending || pending.kind !== 'create' || pending.id !== digitsOnly(who.emp.id)) {
+    try { logAction({ name: 'النظام' }, 'فشل تفعيل بصمة الموبايل', who.emp.name + ' (' + digitsOnly(who.emp.id) + ')', 'السبب: expired'); } catch (e) {}
+    return jsonResponse({ status: 'expired' });
+  }
   var parsed = parseAttestation(req.credential || {});
-  if (!parsed.ok) return jsonResponse({ status: parsed.why });
+  if (!parsed.ok) {
+    try { logAction({ name: 'النظام' }, 'فشل تفعيل بصمة الموبايل', who.emp.name + ' (' + digitsOnly(who.emp.id) + ')', 'السبب: ' + parsed.why); } catch (e) {}
+    return jsonResponse({ status: parsed.why });
+  }
   waSave(digitsOnly(who.emp.id), { credId: parsed.credId, pubKey: parsed.pubKey, count: 0, added: new Date().toISOString() });
   try { logAction({ name: who.emp.name }, 'تفعيل بصمة الموبايل', who.emp.name + ' (' + digitsOnly(who.emp.id) + ')', ''); } catch (e) {}
   return jsonResponse({ status: 'ok' });
@@ -1822,7 +1960,11 @@ function adminWaBegin(req) {
     var cred = admWaGet(all[i].name);
     if (cred) allow.push(cred.credId);
   }
-  if (!allow.length) return jsonResponse({ status: 'no_biometric' });
+  if (!allow.length) {
+    try { logAction({ name: 'النظام' }, 'فشل دخول ببصمة المسؤول', '', 'السبب: no_biometric'); } catch (e) {}
+    return jsonResponse({ status: 'no_biometric' });
+  }
+  try { logAction({ name: 'النظام' }, 'بدء دخول ببصمة المسؤول', '', 'challenge صدر'); } catch (e) {}
   return jsonResponse({
     status: 'ok',
     challenge: waStoreChallenge('admin', 'adminget'),
@@ -1834,15 +1976,23 @@ function adminWaBegin(req) {
 
 function adminWaFinish(req) {
   var pending = waTakeChallenge(req.challenge);
-  if (!pending || pending.kind !== 'adminget') return jsonResponse({ status: 'expired' });
+  if (!pending || pending.kind !== 'adminget') {
+    try { logAction({ name: 'النظام' }, 'فشل دخول ببصمة المسؤول', '', 'السبب: expired'); } catch (e) {}
+    return jsonResponse({ status: 'expired' });
+  }
   var credId = String((req.assertion && req.assertion.id) || '');
   var hit = adminsByCredId(credId);
-  if (!hit) return jsonResponse({ status: 'no_biometric' });
+  if (!hit) {
+    try { logAction({ name: 'النظام' }, 'فشل دخول ببصمة المسؤول', '', 'السبب: cred_not_found'); } catch (e) {}
+    return jsonResponse({ status: 'no_biometric' });
+  }
   var check = waVerifyAssertion(hit.cred, req.assertion || {});
   if (!check.ok) {
     registerAdminFailure();
+    try { logAction({ name: 'النظام' }, 'فشل دخول ببصمة المسؤول', hit.admin.name, 'السبب: ' + check.why); } catch (e) {}
     return jsonResponse({ status: adminLocked() ? 'locked' : 'biometric_failed', why: check.why });
   }
+  try { logAction({ name: hit.admin.name }, 'دخول مسؤول بالبصمة', hit.admin.name, ''); } catch (e) {}
   hit.cred.count = check.counter;
   admWaSave(hit.admin.name, hit.cred);
   clearAdminFailures();
@@ -1859,6 +2009,7 @@ function adminWaFinish(req) {
 
 function adminWaRegisterBegin(req, who) {
   if (!who) return jsonResponse({ status: 'wrong_admin' });
+  try { logAction(who, 'بدء تفعيل بصمة المسؤول', who.name, 'challenge صدر'); } catch (e) {}
   return jsonResponse({
     status: 'ok',
     challenge: waStoreChallenge('admin', 'admincreate'),
@@ -1875,9 +2026,15 @@ function adminWaRegisterBegin(req, who) {
 function adminWaRegisterFinish(req, who) {
   if (!who) return jsonResponse({ status: 'wrong_admin' });
   var pending = waTakeChallenge(req.challenge);
-  if (!pending || pending.kind !== 'admincreate') return jsonResponse({ status: 'expired' });
+  if (!pending || pending.kind !== 'admincreate') {
+    try { logAction({ name: 'النظام' }, 'فشل تفعيل بصمة المسؤول', who.name, 'السبب: expired'); } catch (e) {}
+    return jsonResponse({ status: 'expired' });
+  }
   var parsed = parseAttestation(req.credential || {});
-  if (!parsed.ok) return jsonResponse({ status: parsed.why });
+  if (!parsed.ok) {
+    try { logAction({ name: 'النظام' }, 'فشل تفعيل بصمة المسؤول', who.name, 'السبب: ' + parsed.why); } catch (e) {}
+    return jsonResponse({ status: parsed.why });
+  }
   admWaSave(who.name, { credId: parsed.credId, pubKey: parsed.pubKey, count: 0, added: new Date().toISOString() });
   logAction(who, 'تفعيل بصمة الموبايل للمسؤول', who.name, '');
   return jsonResponse({ status: 'ok' });
@@ -4700,7 +4857,9 @@ var WAP256 = (() => {
   var hexToBytes3 = (h) => Uint8Array.from(h.match(/../g).map((b) => parseInt(b, 16)));
   var bytesToHex3 = (u) => Array.from(u).map((b) => b.toString(16).padStart(2, "0")).join("");
   function verifyHex(sigHex, hashHex, pubHex) {
-    return p256.verify(hexToBytes3(sigHex), hexToBytes3(hashHex), hexToBytes3(pubHex));
+    // hashHex هو الهاش جاهز: ممنوع المكتبة تحسبه تاني (prehash) وترفض كل توقيع،
+    // و lowS مقفول لأن توقيع ECDSA الصحيح مش لازم يكون low-S
+    return p256.verify(hexToBytes3(sigHex), hexToBytes3(hashHex), hexToBytes3(pubHex), { prehash: false, lowS: false });
   }
   function sha256Hex(hex) {
     return bytesToHex3(sha256(hexToBytes3(hex)));

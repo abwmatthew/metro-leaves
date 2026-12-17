@@ -2,7 +2,13 @@
    كل الطلبات تذهب إلى Google Apps Script، وكل نص يظهر للمستخدم يأتي من القاموس أدناه. */
 
 const API_URL = "https://script.google.com/macros/s/AKfycbyEasOtVjqIyjKcMidl5pq6pnkuNAi7_4JTqC8yWjPJw3QJuWxdM6TGnrgBUlKVFUcFww/exec";
-const REQUEST_TIMEOUT_MS = 15000;
+// أول نداء بعد سكون طويل بيدفع تمن بدء تشغيل السكربت، والموبايل كان بيستسلم بعد ١٥
+// ثانية ويقول «الخادم بطيء». بقى ٣٠ ثانية، ومحاولة تانية تلقائية لنداءات الدخول.
+const REQUEST_TIMEOUT_MS = 30000;
+const AUTH_RETRIES = 1;
+// النداءات اللي بتتأثر ببدء التشغيل: الدخول والبصمة. الرفض من السيرفر ما بيتعادش،
+// لأن ده رد مش انتظار. التعديلات الإدارية ما بتتعادش عشان ما تتكررش مرتين.
+const AUTH_ACTIONS = ["login", "set_password", "wa_begin", "wa_finish", "wa_register_begin", "wa_register_finish", "admin_list", "admin_wa_begin", "admin_wa_finish", "admin_wa_register_begin", "admin_wa_register_finish"];
 
 /* --------------------------------------------------------------- أرقام وصيغ الجمع */
 const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
@@ -690,7 +696,7 @@ function applyLang() {
 }
 
 /* --------------------------------------------------------------- الشبكة */
-async function api(payload) {
+async function apiOnce(payload, timeoutMs) {
   // اللوحة بعد دخول بالبصمة مابقالهاش كود في الموبايل: بنبعت توكن الجلسة بدل الكود
   // كل نداء إداري لازم ياخد اعتماد الجلسة اللي معانا: التوكن بعد دخول بالبصمة،
   // أو الكود بعد دخول بالكود. قبل كده كان بياخد التوكن بس، فطلبات زي تفعيل بصمة
@@ -700,7 +706,7 @@ async function api(payload) {
     if (!payload.adminCode && state.adminCode) payload.adminCode = state.adminCode;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs || REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(payload), signal: controller.signal });
     if (!res.ok) throw Object.assign(new Error("http"), { kind: "server" });
@@ -720,6 +726,25 @@ async function api(payload) {
   } finally {
     clearTimeout(timer);
   }
+}
+/* كل نداءات الدخول والبصمة بتعدّي من هنا: محاولة، ولو ما رجعش رد في الوقت المحدد
+   بتعيد نفس الطلب مرة واحدة قبل ما تقول لأي حد إن الخادم بطيء. */
+async function api(payload, opts) {
+  const action = String((payload && payload.action) || "");
+  const auto = AUTH_ACTIONS.indexOf(action) >= 0 ? AUTH_RETRIES : 0;
+  const retries = Math.max(0, (opts && opts.retries != null) ? opts.retries : auto);
+  const timeoutMs = (opts && opts.timeoutMs) || REQUEST_TIMEOUT_MS;
+  let lastErr = null;
+  for (let i = 0; i <= retries; i++) {
+    try { return await apiOnce(payload, timeoutMs); }
+    catch (err) {
+      lastErr = err;
+      const waiting = err && (err.kind === "slow" || err.kind === "network");
+      if (waiting && i < retries) continue;
+      throw err;
+    }
+  }
+  throw lastErr || Object.assign(new Error("slow"), { kind: "slow" });
 }
 const errorText = (err) => {
   if (err && err.kind === "wrong_admin") return t("errAdminPass");
@@ -1539,7 +1564,8 @@ async function doBioEnroll() {
       alertBox("employeeAlert", "ok", t("bioDone"));
       return;
     }
-    alertBox("employeeAlert", "error", t("bioEnrollFailed"));
+    // expired بعد محاولة معادة: أول محاولة غالبًا وصلت، فنقول جرّب تاني مش "ما قدرناش"
+    alertBox("employeeAlert", "error", done.status === "expired" ? t("errSlow") : t("bioEnrollFailed"));
   } catch (err) {
     alertBox("employeeAlert", "error", errorText(err));
   } finally {

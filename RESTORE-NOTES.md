@@ -114,3 +114,18 @@ return it; the bug was one line on the client.
 
 v62 uses `cred.rawId` (falling back to `cred.id` when it is already a string). The v23
 log line marks an empty id as `cred=فاضي` so this can never hide again.
+
+## Deployed 2026-12-17 09:0x — site v63 (backend unchanged at v23)
+
+Morning cold start: the first request after a long idle wait paid the Apps Script start-up
+cost, the client gave up at 15s and told the employee «الخادم بطيء».
+
+- `REQUEST_TIMEOUT_MS` 15000 → 30000.
+- `api()` is now a wrapper over `apiOnce()`: for the auth actions in `AUTH_ACTIONS`
+  (login, set_password, all wa_* begin/finish, admin_list, admin_wa_*) it retries the same
+  request once when the failure was a timeout or a network drop. A server answer (busy,
+  wrong password) is never retried; admin mutations are never retried, so nothing can be
+  applied twice.
+- Enrolment finish now shows «جرّب تاني» instead of «ما قدرناش» when the retry comes back
+  expired, because that usually means the first attempt landed.
+- Version markers: app.js?v=63, footer «نسخة 63», sw cache metro-leaves-v24.
