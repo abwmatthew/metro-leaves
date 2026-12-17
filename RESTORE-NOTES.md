@@ -413,3 +413,22 @@ One thing the executions page shows that the note did not: `keepWarm` is firing 
 through the evening (19:47, 19:57, 20:07 … 21:17), not only in the 06:00-10:00 window described
 above. At 0.7-11.5 s a run it is harmless against the daily trigger quota, but the description of
 the window is wrong.
+
+## Push is proven end to end (2026-12-17 21:28)
+
+The last unproven link in the notification chain is closed. From a signed-in admin session in the
+browser, one `admin_push_test` was sent to the panel's own subscription only — heading and body
+literally "test", no employee data, no balance figures:
+
+- response: `hasKey true` (key length 113), `hasSub true`, `count 1`, subscription `a36bbda6…`,
+  OneSignal HTTP 200 with `{"id":"2b8b0df3-5b66-4d6e-a225-9ccde2f8f1e3","external_id":null}`
+- the owner confirmed the notification **appeared on his handset at 21:28**.
+
+So: the key is valid, his phone has a registered subscription, OneSignal accepts the send, and the
+device displays it. That covers server → OneSignal → handset, and it is the same path the employee
+balance and renewal pushes use (`empPushSend` → OneSignal).
+
+Do not send another test; there is nothing left to prove and it is a notification on his phone.
+Note for later: the scheduled seven-day renewal push has nobody to fire for until December 2027 —
+the two contract renewals on 2026/12/18 pass their seven-day mark on 2026/12/11, and the only
+2027-01-01 renewal is permanent staff, whom `empRenewalReminders` skips by design.
