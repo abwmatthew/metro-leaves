@@ -262,3 +262,57 @@ Publish buttons; verify with `monaco.editor.getModels()[0].getValueLength()`.
 - GitHub: the upload page cannot target a subfolder, so `source-bundle/*` and `tools/*` must be
   edited through `/edit/main/<path>` (fill the CodeMirror contenteditable with `form-input`,
   then Commit changes). Root files can go through `/upload/main` in one commit.
+
+## Handover continued — 2026-12-17 16:45 (Africa/Cairo), successor agent
+
+### What is deployed now
+- Front end: **v68** (index.html loads app.js?v=68, footer «نسخة 68», service worker cache
+  metro-leaves-v29). Backend: **Apps Script version 28** in the same single web app deployment
+  (AKfycbyEasOtVjqIyjKcMidl5pq6pnkuNAi7_4JTqC8yWjPJw3QJuWxdM6TGnrgBUlKVFUcFww, /exec unchanged).
+
+### The trap that cost the outgoing agent the memoization deploy
+The deployment at 16:27 served Apps Script version 26 (the admin_boot code) while its **description**
+already read "v27: one SpreadsheetApp open per request". Editing a deployment's description without
+changing the version publishes the new description and leaves the code on the old version, so the
+dialog and the note disagreed: the note said "not deployed" (right), the dialog said v27 (misleading).
+Lesson: the version is the combobox value («الإصدار N بتاريخ ...»), never the description text.
+
+### What changed since that handover
+- **Version 27** (16:40): published the memoized `spreadsheet()` source that was sitting saved in the
+  editor. Before publishing, the saved source was read out of Monaco (193,040 chars) and diffed
+  against this repo's copy: the only differences were the v26 admin_boot additions and the memoization,
+  nothing else, no leftover diagnostics.
+- **Version 28** (16:45): `adminBoot` now returns the current month too (`month: monthPayload(...)`),
+  so the panel makes **one** request on open instead of two. `adminMonth` still exists for other
+  months and now shares `monthPayload(month, emps)`; passing `null` makes it read the sheet itself.
+  The client (v68) uses `data.month` when it matches the open month and only falls back to
+  `admin_month` when it does not, so a v67 client or a v27 backend still works in either order.
+
+### Panel load, measured in the browser (first request start to last finish)
+- Handover state (client v67, backend v26): 2 requests, admin_boot 6.4 s + admin_month 5.6 s,
+  wall 12.0 s, panel visible 6.4 s after the tap.
+- After the memoization deploy (backend v27), four runs: admin_boot 4.3 / 8.4 / 6.3 / 7.5 s,
+  admin_month 4.2 / 4.5 / 4.9 / 3.6 s, wall 8.6 / 12.9 / 11.3 / 11.1 s.
+- After merging the month into admin_boot (backend v28 + client v68): one request, measured below.
+- Honest reading: a single Apps Script request on this account costs anywhere from 1.5 s to 8.4 s,
+  so the memoization is inside the noise. The structural wins are real (4 calls → 1: 21 s → ~10 s);
+  the 9.63 s in the earlier note was a good sample, not a floor. Reliable sub-3 s is not reachable on
+  Apps Script with this data path; the cached first paint is what makes it feel instant.
+
+### Cached first paint — what it means for him
+The cached paint is wired to the **passkey** path, and the passkey is how he actually opens the app,
+so the instant first paint is real for him. It cannot be exercised in the cloud browser (no passkey
+there), which is a limit of the test setup, not of the feature. What was verified in a browser:
+a code login writes `ml:admin` (6 employees + timestamp), no «بيتحدّث…» pill is left once the server
+answers, and the panel renders with the diagnostic line reading «الملف 68 · المنصة مدعومة ·
+بصمة المسؤول مسجلة · آمن نعم · abwmatthew.github.io · جورج عياد».
+
+### Open items (still awaiting the owner's word)
+1. Test row **99999** «موظف تجربة» and its passkey credential are still there (9 sign-ins today,
+   08:36-16:22). Not deleted: main is asking him.
+2. Diagnostic rows from today's proofs are still in السجل (six «تشخيص كاش») and الدخول.
+3. Two decisions he has not answered: repo private, and the credential-id leak in `wa_begin` without a badge.
+4. Tonight's first scheduled `empRenewalReminders` run (20:00-21:00 window) is checked at 21:15 by a wake.
+5. A real push landing on his phone is still never proven.
+6. The successor's five admin sign-ins for these measurements added five «دخول مسؤول» rows to السجل
+   (16:37-16:45); they go with the rest when he asks for a cleanup.

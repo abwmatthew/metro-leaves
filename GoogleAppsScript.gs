@@ -180,6 +180,10 @@ function doPost(e) {
         try { logAction(who, 'دخول مسؤول', who.name, ''); } catch (err) {}
         return adminList();
       }
+      if (action === 'admin_boot') {
+        try { logAction(who, 'دخول مسؤول', who.name, ''); } catch (err) {}
+        return adminBoot(who);
+      }
       if (action === 'admin_set_password') return adminSetPassword(req, who);
       if (action === 'admin_set_mobile') return adminSetMobile(req, who);
       if (action === 'admin_clear_biometric') return adminClearBiometric(req, who);
@@ -332,8 +336,16 @@ function columnMap(header) {
   return map;
 }
 
+// فتح الملف مرة واحدة في الطلب: كل SpreadsheetApp.openById نداء خدمة لوحده،
+// وكان الطلب الواحد بيفتحه خمس وست مرات.
+var _SS = null;
+function spreadsheet() {
+  if (!_SS) _SS = SpreadsheetApp.openById(SPREADSHEET_ID);
+  return _SS;
+}
+
 function readSheet() {
-  var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+  var sheet = spreadsheet().getSheetByName(SHEET_NAME);
   var values = sheet.getDataRange().getValues();
   var header = values.length ? values[0] : [];
   return { sheet: sheet, values: values, header: header, cols: columnMap(header) };
@@ -937,9 +949,8 @@ function adminBackfill(req, who) {
   return jsonResponse({ status: 'ok', month: month, days: days, type: typeName });
 }
 
-function adminMonth(who, req) {
-  var month = String(req.month == null ? '' : req.month).trim();
-  if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) month = monthKey(new Date());
+function monthPayload(month, emps) {
+  if (!/^[0-9]{4}-[0-9]{2}$/.test(String(month || ''))) month = monthKey(new Date());
   var sheet = movesSheet();
   var last = sheet.getLastRow();
   var rows = last > 1 ? sheet.getRange(2, 1, last - 1, MOVES_HEADER.length).getValues() : [];
@@ -976,11 +987,17 @@ function adminMonth(who, req) {
     }
   }
   // كل الموظفين الحاليين يظهروا، حتى اللي مأخدش ولا يوم في الشهر ده
-  var book = readSheet();
-  for (var r2 = 1; r2 < book.values.length; r2++) {
-    var emp = buildEmployee(book.values[r2], book.cols, book.header);
-    if (!emp) continue;
-    if (!map[emp.id]) { map[emp.id] = { id: emp.id, name: emp.name, types: [], taken: 0, recorded: 0, notes: [] }; order.push(emp.id); }
+  var people = emps;
+  if (!people) {
+    people = [];
+    var book = readSheet();
+    for (var r2 = 1; r2 < book.values.length; r2++) {
+      var emp = buildEmployee(book.values[r2], book.cols, book.header);
+      if (emp) people.push({ id: emp.id, name: emp.name });
+    }
+  }
+  for (var p2 = 0; p2 < people.length; p2++) {
+    if (!map[people[p2].id]) { map[people[p2].id] = { id: people[p2].id, name: people[p2].name, types: [], taken: 0, recorded: 0, notes: [] }; order.push(people[p2].id); }
   }
   var list = [];
   for (var j = 0; j < order.length; j++) list.push(map[order[j]]);
@@ -990,7 +1007,11 @@ function adminMonth(who, req) {
   keys.sort();
   keys.reverse();
   if (keys.indexOf(month) < 0) keys.unshift(month);
-  return jsonResponse({ status: 'ok', month: month, months: keys, employees: list });
+  return { month: month, months: keys, employees: list };
+}
+
+function adminMonth(who, req) {
+  return jsonResponse(monthPayload(String(req.month == null ? '' : req.month).trim(), null));
 }
 
 // ----------------------------- التجديد التلقائي
@@ -1222,7 +1243,7 @@ function isActive(value) {
 }
 
 function ensureSheet(name, header) {
-  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var ss = spreadsheet();
   var sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
@@ -1546,6 +1567,99 @@ function adminAdjust(req, who) {
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }
+}
+
+// كل اللي اللوحة محتاجاه في طلب واحد: الموظفين والأدمنة ونشاط اليوم وآخر السجل.
+// قبل كده كان أربع طلبات، وكل طلب بيدفع تمن الطلب كامل (١.٤ ثانية قبل أي شغل).
+function adminBoot(who) {
+  var book = readSheet();
+  var snap = {};
+  try { snap = props().getProperties() || {}; } catch (e) { snap = {}; }
+  var now = Date.now();
+  var employees = [];
+  for (var r = 1; r < book.values.length; r++) {
+    var emp = buildEmployee(book.values[r], book.cols, book.header);
+    if (!emp) continue;
+    var lockRaw = snap[lockKey(emp.id)];
+    var locked = false;
+    if (lockRaw) {
+      var at = Number(lockRaw);
+      locked = !!at && !isNaN(at) && (now - at) < LOCK_MINUTES * 60000;
+      if (!locked) { try { props().deleteProperty(lockKey(emp.id)); } catch (e) {} }
+    }
+    emp.locked = locked;
+    emp.hasBiometric = !!snap[WA_PREFIX + emp.id];
+    employees.push(emp);
+  }
+  var admins = [];
+  var admValues = adminsSheet().getDataRange().getValues();
+  for (var i = 1; i < admValues.length; i++) {
+    var nm = cellText(admValues[i][0]);
+    admins.push({
+      name: nm,
+      active: isActive(admValues[i][2]),
+      primary: isActive(admValues[i][3]),
+      added: cellText(admValues[i][4]),
+      biometric: !!snap[ADM_WA_PREFIX + nm.trim()]
+    });
+  }
+  return jsonResponse({
+    status: 'ok',
+    employees: employees,
+    admins: admins,
+    me: { name: who.name, primary: !!who.primary },
+    activity: activityTail(employees),
+    log: logTail(),
+    autoRenew: autoRenewInfo(),
+    month: monthPayload(monthKey(new Date()), employees)
+  });
+}
+
+// نشاط اليوم من آخر ٤٠٠ صف بس، مش من الشيت كله (فيه ~١٧٠ صف منسق وفاضي)
+function activityTail(employees) {
+  var today = stampNow().slice(0, 10);
+  var sheet = ensureSheet(SIGNIN_SHEET, SIGNIN_HEADER);
+  var last = sheet.getLastRow();
+  var take = Math.min(last, 400);
+  var values = take > 1 ? sheet.getRange(last - take + 1, 1, take, 3).getValues() : [];
+  var byId = {};
+  var order = [];
+  for (var r = 0; r < values.length; r++) {
+    var at = stampText(values[r][0]);
+    if (at.indexOf(today) !== 0) continue;
+    var id = digitsOnly(values[r][1]);
+    if (!id) continue;
+    if (!byId[id]) { byId[id] = { id: id, name: cellText(values[r][2]), count: 0, times: [] }; order.push(id); }
+    byId[id].count++;
+    byId[id].times.push(at.slice(11));
+  }
+  var absent = [];
+  for (var i = 0; i < employees.length; i++) {
+    if (!byId[employees[i].id]) absent.push({ id: employees[i].id, name: employees[i].name });
+  }
+  var present = [];
+  for (var k = 0; k < order.length; k++) present.push(byId[order[k]]);
+  return { date: today, present: present, absent: absent };
+}
+
+// آخر ٢٥ سطر من السجل بس
+function logTail() {
+  var sheet = ensureSheet(LOG_SHEET, LOG_HEADER);
+  var last = sheet.getLastRow();
+  var take = Math.min(last, 25);
+  if (take < 1) return [];
+  var values = sheet.getRange(last - take + 1, 1, take, 5).getValues();
+  var out = [];
+  for (var r = 0; r < values.length; r++) {
+    out.push({
+      at: stampText(values[r][0]),
+      who: cellText(values[r][1]),
+      action: cellText(values[r][2]),
+      target: cellText(values[r][3]),
+      details: cellText(values[r][4])
+    });
+  }
+  return out.reverse();
 }
 
 function adminList() {
@@ -4972,4 +5086,5 @@ var WAP256 = (() => {
 @noble/curves/nist.js:
   (*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) *)
 */
+
 

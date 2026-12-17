@@ -1730,6 +1730,8 @@ function applyAdminBoot(data) {
   if (data.activity) { state.activity = data.activity; state.activitySig = JSON.stringify(data.activity); }
   if (data.log) state.log = data.log;
   if (data.autoRenew) state.autoRenew = data.autoRenew;
+  // الشهر الحالي بييجي مع admin_boot نفسه، فمفيش طلب تاني عند الفتح
+  if (data.month && data.month.month === state.month) state.monthData = data.month;
   saveAdminCache(state.adminEmployees, state.me);
   showAdminBioCard();
   renderDiag();
@@ -1754,7 +1756,8 @@ async function doAdminLogin(e) {
     showView("viewAdmin");
     $("adminPass").value = "";
     renderAdmin();
-    loadMonth(state.month);
+    // لو الشهر جاي مع admin_boot مابنطلبوش تاني؛ لو مش مطابق أو السيرفر لسه قديم بنجيبه لوحده
+    if (!(state.monthData && state.monthData.month === state.month)) loadMonth(state.month);
     startFeed();
     syncPush();
   } catch (err) {
