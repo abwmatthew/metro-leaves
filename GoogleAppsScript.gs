@@ -695,6 +695,32 @@ function ensureReminderTrigger() {
   } catch (e) { return false; }
 }
 
+/* تدفئة الصبح: مشغّل كل ١٠ دقايق بيلمس السكربت وخلاص، عشان أول موظف الصبح
+   ما يدفعش تمن بدء التشغيل من الأول. بره الفترة ٦-١٠ بيرجع فورًا.
+   التكلفة: حوالي ١٤٤ تشغيل في اليوم، أغلبها أقل من ثانية، يعني دقيقة أو دقيقتين
+   من حصة التنفيذ اليومية (٩٠ دقيقة للحساب العادي). */
+var WARM_FROM_HOUR = 6;
+var WARM_TO_HOUR = 10;
+function keepWarm() {
+  try {
+    var h = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'H'));
+    if (h < WARM_FROM_HOUR || h >= WARM_TO_HOUR) return;
+  } catch (e) {}
+  // لمسة خفيفة: خاصية واحدة، من غير شيت ولا شبكة
+  try { props().getProperty('rev'); } catch (e) {}
+}
+
+function ensureWarmTrigger() {
+  try {
+    var tr = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < tr.length; i++) {
+      if (tr[i].getHandlerFunction() === 'keepWarm') return false;
+    }
+    ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(10).create();
+    return true;
+  } catch (e) { return false; }
+}
+
 function formatDateShort(value) {
   var d = (value instanceof Date) ? value : new Date(value);
   if (isNaN(d.getTime())) return cellText(value);
@@ -1035,6 +1061,7 @@ function autoRenewPass() {
 function maybeAutoRenew() {
   if (!AUTO_RENEW_ENABLED) return;
   ensureReminderTrigger();
+  ensureWarmTrigger();
   try {
     var today = dateOnly(new Date());
     var last = '';
