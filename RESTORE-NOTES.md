@@ -396,3 +396,20 @@ The v70 client (app.js?v=70, footer «نسخة 70», sw cache v31) was written a
 upload/commit endpoint answered "Looks like something went wrong" for every attempt from this browser
 session, including a 6-byte probe file, so the client could not be published and the backend was
 rolled back to v29 to keep a consistent pair.
+
+## The renewal trigger's first real run (2026-12-17 21:25)
+
+`empRenewalReminders` fired exactly once in its 20:00-21:00 window: 20:28:21, Apps Script version 29,
+duration 2.931 s, status completed, error rate 0%. The trigger list shows both triggers installed and
+pointing at version 29 (keepWarm last ran 21:17, empRenewalReminders 20:28).
+
+It sent nothing, and that is correct: the function pushes only when `daysUntil(renewal) === 7`
+(`if (left !== 7) continue;`), and the two people renewing on 2026/12/18 were three days out. So the
+run proves the schedule and the read path, not the push path. **A real push to an employee is still
+unproven.** The next date anyone is exactly seven days from renewal is 2026-12-25 (for the renewal on
+2027-01-01); that run is the next chance to prove it.
+
+One thing the executions page shows that the note did not: `keepWarm` is firing every ten minutes
+through the evening (19:47, 19:57, 20:07 … 21:17), not only in the 06:00-10:00 window described
+above. At 0.7-11.5 s a run it is harmless against the daily trigger quota, but the description of
+the window is wrong.
