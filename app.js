@@ -690,8 +690,12 @@ function applyLang() {
 /* --------------------------------------------------------------- الشبكة */
 async function api(payload) {
   // اللوحة بعد دخول بالبصمة مابقالهاش كود في الموبايل: بنبعت توكن الجلسة بدل الكود
-  if (payload && String(payload.action || "").indexOf("admin_") === 0 && state.adminToken && !payload.adminToken) {
-    payload.adminToken = state.adminToken;
+  // كل نداء إداري لازم ياخد اعتماد الجلسة اللي معانا: التوكن بعد دخول بالبصمة،
+  // أو الكود بعد دخول بالكود. قبل كده كان بياخد التوكن بس، فطلبات زي تفعيل بصمة
+  // المسؤول كانت بتروح من غير اعتماد وترجع «كود المسؤول غير صحيح»
+  if (payload && String(payload.action || "").indexOf("admin_") === 0) {
+    if (!payload.adminToken && state.adminToken) payload.adminToken = state.adminToken;
+    if (!payload.adminCode && state.adminCode) payload.adminCode = state.adminCode;
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -747,6 +751,12 @@ function setText(id, value) { const el = $(id); if (el) el.textContent = value; 
 const VIEWS = ["viewLogin", "viewEmployee", "viewAdminLogin", "viewAdmin"];
 function showView(name) {
   if (name === "viewAdminLogin" && typeof showAdminBioButton === "function") showAdminBioButton();
+  if (name === "viewAdminLogin") {
+    // رسالة «كود غير صحيح» القديمة مش نتيجة محاولة جديدة: تتشال أول ما الشاشة تتفتح،
+    // وإلا تفضل قدامه كأنها رفض جديد وهو لسه ما كتبش حاجة
+    alertBox("adminLoginAlert", null);
+    const p = $("adminPass"); if (p) p.value = "";
+  }
   if (name === "viewAdmin") {
     if (typeof showAdminBioCard === "function") showAdminBioCard();
     if (typeof renderDiag === "function") renderDiag();
@@ -2403,6 +2413,8 @@ function bind() {
   $("toAdmin").addEventListener("click", () => { alertBox("adminLoginAlert", null); showView("viewAdminLogin"); });
   $("adminBack").addEventListener("click", () => showView("viewLogin"));
   $("adminLoginForm").addEventListener("submit", doAdminLogin);
+  // أول ما يكتب أو يمسح حرف، الرسالة القديمة تتشال
+  if ($("adminPass")) $("adminPass").addEventListener("input", () => alertBox("adminLoginAlert", null));
   if ($("adminBioLogin")) $("adminBioLogin").addEventListener("click", doAdminBioLogin);
   $("btnTheme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
   $("btnLang").addEventListener("click", () => { state.lang = state.lang === "ar" ? "en" : "ar"; applyLang(); });
