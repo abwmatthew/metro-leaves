@@ -2240,7 +2240,7 @@ function toggleBell() {
 
 /* --------------------------------------------------------------- تنبيهات الهاتف */
 const OS_APP_ID = "f59aa5fd-b2e0-4ccc-b761-94042d3057e9";
-state.push = { status: "idle", subId: "", busy: false, error: "" };
+state.push = { status: "checking", subId: "", busy: false, error: "" };
 
 function pushScope() { return new URL("./", location.href).pathname; }
 
@@ -2342,6 +2342,8 @@ function renderPush() {
   const box = $("pushCard");
   if (!box) return;
   const p = state.push;
+  // لسه مش عارفين حالة التنبيهات: ما نرسمش كارت بزر «تفعيل» وبعدين يختفي
+  if (p.status === "idle" || p.status === "checking") { box.innerHTML = ""; return; }
   let line = t("pushNote");
   let btn = "";
   if (p.status === "on") line = t("pushOn") + (p.subId ? ` — ${esc(p.subId.slice(0, 8))}…` : "");
@@ -2424,7 +2426,7 @@ function bind() {
   $("btnTheme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; applyTheme(); });
   $("btnLang").addEventListener("click", () => { state.lang = state.lang === "ar" ? "en" : "ar"; applyLang(); });
   $("btnLogout").addEventListener("click", () => {
-    state.employee = null; state.adminEmployees = []; state.openPerson = null; state.adminCode = ""; state.push = { status: "idle", subId: "", busy: false, error: "" };
+    state.employee = null; state.adminEmployees = []; state.openPerson = null; state.adminCode = ""; state.push = { status: "checking", subId: "", busy: false, error: "" };
     state.changes = null; state.noticeDismissed = false; alertBox("changeNotice", null); $("changeNotice").innerHTML = "";
     saveAdminCode(""); state.adminToken = ""; state.me = null; stopFeed(); state.admins = []; state.activity = null; state.log = []; state.isPrimary = false;
     $("lockupTitle").textContent = t("appName"); $("lockupMeta").innerHTML = "";
