@@ -533,3 +533,23 @@ correction.
 Two other notes from tonight: the active deployment's description said "backend v30" while it served
 version 29 (version 30 is the abandoned split, archived), and `Employees!G1:I1` were named
 مرضى / بالخصم / استثنائية from the archive's own five headers (see the section above).
+
+## v32 published (2026-12-18 09:14)
+
+Version 32 is live on the same deployment id and the same /exec URL. It is v31 plus the three other
+places a Date object reached a cell, all now text:
+- `adminAdd` and `seedPrimaryAdmin`: the Admins «أُضيف في» column now takes `dateOnly(new Date())`,
+  which is the same string the panel already displayed for a Date.
+- `adminArchive`: the Archive «تاريخ الحذف» column now takes `stampCell()`, the same text stamp the
+  other sheets use.
+
+Those were the only remaining Date writes; every other cell write already went through `stampCell()`,
+and the two `new Date().toISOString()` calls go into script properties, not cells. `testRenewalAnchor`
+still writes a Date on purpose, into the scratch sheet only.
+
+Panel checked after the publish: six employees, every figure identical to the night before, so v32
+changes nothing on today's data.
+
+Note for the next publish: the «الإصدار» combobox in «إدارة عمليات النشر» cannot be opened by clicking
+its coordinates — click-at and key-press do nothing there, even with exact CSS coordinates taken from
+the DOM. It opens only from a `find` ref on the field. The rest of that dialog behaves normally.
